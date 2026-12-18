@@ -80,7 +80,7 @@ python merge_shards.py --output Game_MM2\DATA\MM2_LevelsAndCaptions-llm.json --s
 ```
 This reconstructs the shard filenames the same way `llm_ascii_to_caption.py` named them, stitches the scenes back together in their original order, and writes the complete dataset to `Game_MM2\DATA\MM2_LevelsAndCaptions-llm.json`.
 
-Splitting the work with `--shard-index`/`--shard-count` is simple, but it does mean picking a shard count up front and manually merging the results afterward. You can also make multiple machines manage the work on their own and assembly the final file automatically by using `caption_coordinator.py` and `caption_worker.py` instead. In the example below, we will actually collect captions from two different LLMs at the same time.
+Splitting the work with `--shard-index`/`--shard-count` is simple, but it does mean picking a shard count up front and manually merging the results afterward. You can also make multiple machines manage the work on their own and assemble the final file automatically by using `caption_coordinator.py` and `caption_worker.py` instead. In the example below, we will actually collect captions from two different LLMs at the same time.
 
 Start the coordinator once, on any one machine the others can reach over the network, listing all LLMs that will be used:
 ```
