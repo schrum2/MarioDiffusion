@@ -120,7 +120,8 @@ python split_data.py --json_file Game_MMLV\DATA\MMLV_LevelsAndCaptions-llm.json 
 ```
 Once the data is split, you can use `train-diffusion.bat` like usual:
 ```
-train-diffusion.bat 0 MMLV llm MMLV CLIP single none 0 500 gemma4:12b_captions qwen3.5:9b_captions deterministic_captions
+(this command actually needs some work. The "1 yes yes" part is new, and I'm not sure "1" is correct)
+train-diffusion.bat 0 MMLV llm MMLV CLIP single none 0 500 1 yes yes gemma4:12b_captions qwen3.5:9b_captions deterministic_captions
 ```
 Note that this training command added `deterministic_captions` into the mix along with the LLM-generated captions.
 The dataset gets even more interesting when you add captions generated from commercial LLMs. However, using
