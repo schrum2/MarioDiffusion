@@ -190,44 +190,44 @@ python evaluate_masked_token_prediction.py --model_path Mario-Mar1and2-MLM-regul
 
 Now that the text embedding model is ready, train a diffusion model conditioned on text embeddings from the descriptive captions. Note that this can take a while. We used relatively modest consumer GPUs, so our models took about 12 hours to train. However, you can lower the number of epochs to 300 or even 200 and still get decent results:
 ```
-python train_diffusion.py --save_image_epochs 20 --augment --text_conditional --output_dir Mario-Mar1and2-conditional-regular0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --mlm_model_dir Mario-Mar1and2-MLM-regular0 --plot_validation_caption_score --seed 0
+python train_diffusion.py --save_image_epochs 20 --augment --text_conditional --output_dir Mario-Mar1and2-conditional-regular-seed0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --mlm_model_dir Mario-Mar1and2-MLM-regular0 --plot_validation_caption_score --seed 0
 ```
 Another trick if you care more about speed than seeing intermediate results is to set `--save_image_epochs` to a large number (larger than the number of epochs), like this
 ```
-python train_diffusion.py --save_image_epochs 1000 --augment --text_conditional --output_dir Mario-Mar1and2-conditional-regular0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --mlm_model_dir Mario-Mar1and2-MLM-regular0 --plot_validation_caption_score --seed 0
+python train_diffusion.py --save_image_epochs 1000 --augment --text_conditional --output_dir Mario-Mar1and2-conditional-regular-seed0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --mlm_model_dir Mario-Mar1and2-MLM-regular0 --plot_validation_caption_score --seed 0
 ```
 You can also train with negative prompting by adding an additional flag like this
 ```
-python train_diffusion.py --save_image_epochs 20 --augment --text_conditional --output_dir Mario-Mar1and2-conditional-negative0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --mlm_model_dir Mario-Mar1and2-MLM-regular0 --plot_validation_caption_score --seed 0 --negative_prompt_training
+python train_diffusion.py --save_image_epochs 20 --augment --text_conditional --output_dir Mario-Mar1and2-conditional-negative-seed0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --mlm_model_dir Mario-Mar1and2-MLM-regular0 --plot_validation_caption_score --seed 0 --negative_prompt_training
 ```
 
 ## Generate levels from text-conditional diffusion model
 
 To generate unconditional levels (not based on text embeddings), use this batch file:
 ```
-batch\run_diffusion_multi.bat Mario-Mar1and2-conditional-regular0 regular Mario
+batch\run_diffusion_multi.bat Mario-Mar1and2-conditional-regular-seed0 regular Mario
 ```
 This batch file automatically creates 2 different sets of 100 samples, one set that is 16 blocks wide, and another that is 128 blocks wide. If you'd like to run just one of these commands, or customize the output further, you can with this command:
 ```
-python run_diffusion.py --model_path Mario-Mar1and2-conditional-regular0 --num_samples 100 --save_as_json --output_dir Mario-Mar1and2-conditional-regular0-unconditional-samples --level_width 16 --game Mario
+python run_diffusion.py --model_path Mario-Mar1and2-conditional-regular-seed0 --num_samples 100 --save_as_json --output_dir Mario-Mar1and2-conditional-regular-seed0-unconditional-samples --level_width 16 --game Mario
 ```
 Captions will be automatically assigned to the levels, and you can browse that data with this command:
 ```
-python ascii_data_browser.py Mario-Mar1and2-conditional-regular0-unconditional-samples\all_levels.json
+python ascii_data_browser.py Mario-Mar1and2-conditional-regular-seed0-unconditional-samples\all_levels.json
 ```
 But to actually provide captions to guide the level generation, use this command
 ```
-python text_to_level_diffusion.py --model_path Mario-Mar1and2-conditional-regular0 --game Mario
+python text_to_level_diffusion.py --model_path Mario-Mar1and2-conditional-regular-seed0 --game Mario
 ```
 This is the same command that was discussed in detail earlier with respect to pretrained models from Hugging Face, but now the locally trained model is being used. Similarly, the GUI described earlier in this README can also be used with locally trained models, like so:
 ```
-python interactive_tile_level_generator.py --model_path Mario-Mar1and2-conditional-regular0 --load_data Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular.json --game Mario
+python interactive_tile_level_generator.py --model_path Mario-Mar1and2-conditional-regular-seed0 --load_data Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular.json --game Mario
 ```
 As indicated in the instructions earlier, additional settings are recommended when working with models trained on absence captions or negative captions.
 
 You can also interactively evolve level scenes in the latent space of the conditional model:
 ```
-python evolve_interactive_conditional_diffusion.py --model_path Mario-Mar1and2-conditional-regular0 --game Mario
+python evolve_interactive_conditional_diffusion.py --model_path Mario-Mar1and2-conditional-regular-seed0 --game Mario
 ```
 This tool is a prototype that was not mentioned in the paper, but is another fun way to generate levels.
 
@@ -235,19 +235,19 @@ This tool is a prototype that was not mentioned in the paper, but is another fun
 
 You can evaluate the final model's ability to adhere to input captions with this command:
 ```
-python evaluate_caption_adherence.py --model_path Mario-Mar1and2-conditional-regular0 --save_as_json --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular.json --output_dir text-to-level-final --game Mario
+python evaluate_caption_adherence.py --model_path Mario-Mar1and2-conditional-regular-seed0 --save_as_json --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular.json --output_dir text-to-level-final --game Mario
 ```
 You can also evaluate how caption adherence changed during training with respect to the testing set:
 ```
-python evaluate_caption_adherence.py --model_path Mario-Mar1and2-conditional-regular0 --save_as_json --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-test.json --compare_checkpoints --game Mario
+python evaluate_caption_adherence.py --model_path Mario-Mar1and2-conditional-regular-seed0 --save_as_json --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-test.json --compare_checkpoints --game Mario
 ```
 However, it is easy to match captions that are similar to real game captions. You can evaluate how caption adherence changed during training with respect to previously unseen randomly generated captions too:
 ```
-python evaluate_caption_adherence.py --model_path Mario-Mar1and2-conditional-regular0 --save_as_json --json Game_Mario/DATA/Mar1and2_RandomTest-regular.json --compare_checkpoints --game Mario
+python evaluate_caption_adherence.py --model_path Mario-Mar1and2-conditional-regular-seed0 --save_as_json --json Game_Mario/DATA/Mar1and2_RandomTest-regular.json --compare_checkpoints --game Mario
 ```
 If you'd like to create all the generated data used to evaluate caption adherence, as in our paper, you can do so by running the batch file like this:
 ```
-batch\evaluate_caption_adherence_multi.bat Mario-Mar1and2-conditional-regular0 regular Mar1and2 Mario
+batch\evaluate_caption_adherence_multi.bat Mario-Mar1and2-conditional-regular-seed0 regular Mar1and2 Mario
 ```
 If you used `train-diffusion.bat` to train models (mentioned earlier), then the caption adherence checks mentioned above were already carried out automatically after training.
 
