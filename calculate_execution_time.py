@@ -9,6 +9,7 @@ from typing import Dict, List, Tuple
 def find_training_log(model_path):
     # Look for files matching the training log pattern
     log_files = glob.glob(os.path.join(model_path, "training_log_*.jsonl"))
+    log_files += glob.glob(os.path.join(model_path, "mlm_training_log_*.jsonl"))
     
     if not log_files:
         raise FileNotFoundError(f"No training log files found in {model_path}")
@@ -24,6 +25,8 @@ def get_timestamps(log_file, best_epoch=None):
     best_epoch_time = None
     with open(log_file, 'r') as f:
         first_entry = json.loads(f.readline().strip())
+        if best_epoch is not None and first_entry.get("epoch") == best_epoch:
+            best_epoch_time = first_entry["timestamp"]
         last_entry = None
         for line in f:
             if line.strip():
@@ -97,6 +100,7 @@ def main():
     parser.add_argument("prefix", help="Prefix of the model path")
     parser.add_argument("start_num", type=int, help="Start number for model runs")
     parser.add_argument("end_num", type=int, help="End number for model runs (inclusive)")
+    parser.add_argument("--seed-names", action="store_true", help="Use -seed before the run number")
     
     args = parser.parse_args()
     
@@ -105,7 +109,7 @@ def main():
     failed_runs = []
     
     for run_num in range(args.start_num, args.end_num + 1):
-        model_path = f"{args.prefix}{run_num}"
+        model_path = f"{args.prefix}{'-seed' if args.seed_names else ''}{run_num}"
         print(f"\nAnalyzing run {run_num}:")
         
         try:
@@ -117,6 +121,8 @@ def main():
             with open(best_model_info_path, 'r') as f:
                 best_model_info = json.load(f)
             best_epoch = best_model_info.get("best_epoch")
+            if best_epoch is not None and os.path.basename(log_file).startswith("mlm_training_log_"):
+                best_epoch -= 1
             start_time, end_time, best_epoch_time = get_timestamps(log_file, best_epoch=best_epoch)
             duration = calculate_duration(start_time, end_time)
             if best_epoch_time is not None:

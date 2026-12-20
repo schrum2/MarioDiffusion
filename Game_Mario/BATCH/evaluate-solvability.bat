@@ -10,7 +10,7 @@ for /D %%D in ("Mario-Mar1and2-conditional*0") do (
 )
 
 :: Unconditional Models
-python evaluate_solvability.py --num_runs 1 --model_path "Mario-Mar1and2-unconditional0"
+python evaluate_solvability.py --num_runs 1 --model_path "Mario-Mar1and2-unconditional-seed0"
 
 :: FDM Models
 python evaluate_solvability.py --num_runs 1 --model_path "Mario-Mar1and2-fdm-MiniLM-regular0"

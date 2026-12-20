@@ -37,6 +37,8 @@ if __name__ == "__main__":
 
     # Parse model path name for conditional/unconditional and data
     model_parts = os.path.basename(model_path).split('-')
+    if model_parts[0] == "Mario":
+        model_parts = model_parts[1:]
     data = model_parts[0] if len(model_parts) > 0 else ""
     model_type = model_parts[1] if len(model_parts) > 1 else ""
     is_fdm = (model_type == "fdm")

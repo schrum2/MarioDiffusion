@@ -171,34 +171,34 @@ Now, if you just want to train a model step by step, keep reading from here.
 
 Masked language modeling is used to train the text embedding model. Use whatever dataset you like with an appropriate tokenizer. It is recommended to supply the validation and test datasets of the same type as well, though it is optional, and only used for evaluation.
 ```
-python train_mlm.py --epochs 300 --save_checkpoints --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --test_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-test.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --output_dir Mario-Mar1and2-MLM-regular0 --seed 0
+python train_mlm.py --epochs 300 --save_checkpoints --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --test_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-test.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --output_dir Mario-Mar1and2-MLM-regular-seed0 --seed 0
 ```
 A report evaluating the accuracy of the final model on the training data can be produced with this command:
 ```
-python evaluate_masked_token_prediction.py --model_path Mario-Mar1and2-MLM-regular0 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json
+python evaluate_masked_token_prediction.py --model_path Mario-Mar1and2-MLM-regular-seed0 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json
 ```
 You can also see how the accuracy on the training set changes throughout training by evaluating all checkpoints with this command:
 ```
-python evaluate_masked_token_prediction.py --model_path Mario-Mar1and2-MLM-regular0 --compare_checkpoints --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json
+python evaluate_masked_token_prediction.py --model_path Mario-Mar1and2-MLM-regular-seed0 --compare_checkpoints --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json
 ```
 To see accuracy on the validation set over time instead, run this command:
 ```
-python evaluate_masked_token_prediction.py --model_path Mario-Mar1and2-MLM-regular0 --compare_checkpoints --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json
+python evaluate_masked_token_prediction.py --model_path Mario-Mar1and2-MLM-regular-seed0 --compare_checkpoints --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json
 ```
 
 ## Train text-conditional diffusion model
 
 Now that the text embedding model is ready, train a diffusion model conditioned on text embeddings from the descriptive captions. Note that this can take a while. We used relatively modest consumer GPUs, so our models took about 12 hours to train. However, you can lower the number of epochs to 300 or even 200 and still get decent results:
 ```
-python train_diffusion.py --save_image_epochs 20 --augment --text_conditional --output_dir Mario-Mar1and2-conditional-regular-seed0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --mlm_model_dir Mario-Mar1and2-MLM-regular0 --plot_validation_caption_score --seed 0
+python train_diffusion.py --save_image_epochs 20 --augment --text_conditional --output_dir Mario-Mar1and2-conditional-regular-seed0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --mlm_model_dir Mario-Mar1and2-MLM-regular-seed0 --plot_validation_caption_score --seed 0
 ```
 Another trick if you care more about speed than seeing intermediate results is to set `--save_image_epochs` to a large number (larger than the number of epochs), like this
 ```
-python train_diffusion.py --save_image_epochs 1000 --augment --text_conditional --output_dir Mario-Mar1and2-conditional-regular-seed0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --mlm_model_dir Mario-Mar1and2-MLM-regular0 --plot_validation_caption_score --seed 0
+python train_diffusion.py --save_image_epochs 1000 --augment --text_conditional --output_dir Mario-Mar1and2-conditional-regular-seed0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --mlm_model_dir Mario-Mar1and2-MLM-regular-seed0 --plot_validation_caption_score --seed 0
 ```
 You can also train with negative prompting by adding an additional flag like this
 ```
-python train_diffusion.py --save_image_epochs 20 --augment --text_conditional --output_dir Mario-Mar1and2-conditional-negative-seed0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --mlm_model_dir Mario-Mar1and2-MLM-regular0 --plot_validation_caption_score --seed 0 --negative_prompt_training
+python train_diffusion.py --save_image_epochs 20 --augment --text_conditional --output_dir Mario-Mar1and2-conditional-negative-seed0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --pkl Game_Mario/DATA/Mar1and2_Tokenizer-regular.pkl --mlm_model_dir Mario-Mar1and2-MLM-regular-seed0 --plot_validation_caption_score --seed 0 --negative_prompt_training
 ```
 
 ## Generate levels from text-conditional diffusion model
@@ -255,7 +255,7 @@ If you used `train-diffusion.bat` to train models (mentioned earlier), then the 
 
 To train an unconditional diffusion model without any text embeddings, run this command:
 ```
-python train_diffusion.py --augment --output_dir Mario-Mar1and2-unconditional0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --seed 0 --game Mario
+python train_diffusion.py --augment --output_dir Mario-Mar1and2-unconditional-seed0 --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --seed 0 --game Mario
 ```
 You can also use this batch file:
 ```
@@ -267,19 +267,19 @@ train-diffusion.bat 0 Mar1and2 none Mario
 
 Just like with the text conditional model, you can get level samples from the batch file or a seperate command. The batch file still generates 2 sets of 100 samples, but the arguments are a little different
 ```
-batch\run_diffusion_multi.bat Mario-Mar1and2-unconditional0 regular Mario
+batch\run_diffusion_multi.bat Mario-Mar1and2-unconditional-seed0 regular Mario
 ```
 As before, to get more control, you can simply run this once from the command line
 ```
-python run_diffusion.py --model_path Mario-Mar1and2-unconditional0 --num_samples 100 --save_as_json --output_dir Mario-Mar1and2-unconditional0-unconditional-samples --game Mario --level_width 16
+python run_diffusion.py --model_path Mario-Mar1and2-unconditional-seed0 --num_samples 100 --save_as_json --output_dir Mario-Mar1and2-unconditional-seed0-unconditional-samples --game Mario --level_width 16
 ```
 View the saved levels in the data browser
 ```
-python ascii_data_browser.py Mario-Mar1and2-unconditional0-unconditional-samples\all_levels.json
+python ascii_data_browser.py Mario-Mar1and2-unconditional-seed0-unconditional-samples\all_levels.json
 ```
 Interactively evolve level scenes in the latent space of the unconditional model:
 ```
-python evolve_interactive_unconditional_diffusion.py --model_path Mario-Mar1and2-unconditional0 --game Mario
+python evolve_interactive_unconditional_diffusion.py --model_path Mario-Mar1and2-unconditional-seed0 --game Mario
 ```
 
 ## Train Generative Adversarial Network (GAN) model
@@ -385,28 +385,28 @@ python visualize_best_model_stats.py --input training_runtimes/mean_grouped_runt
 ```
 2. A box plot of individual times by each model:
 ```
-python visualize_best_model_stats.py --input mean_grouped_runtimes.json --output mean_grouped_runtime_box_plot.pdf --plot_type box --x_axis "group" --y_axis "individual_times" --x_axis_label "Models" --y_axis_label "Hours to Train" --convert_time_to_hours --x_tick_rotation 45
+python visualize_best_model_stats.py --input training_runtimes/mean_grouped_runtimes_plus_best.json --output mean_grouped_runtime_box_plot.pdf --plot_type box --x_axis "group" --y_axis "individual_times" --x_axis_label "Models" --y_axis_label "Hours to Train" --convert_time_to_hours --x_tick_rotation 45
 ```
 Lastly, data from best_model_info.json from each model are aggregated for visualization:
 ```
 python best_model_statistics.py
 ```
-The output from this script is used to plot the following four graphs:
+The output from this script is used to plot the following four graphs. Replace `best_model_info_TIMESTAMP.json` with the timestamped filename printed by the script:
 1. A box plot for the best epoch of each model type:
 ```
-python visualize_best_model_stats.py --input best_model_info_20250618_162147.json --output best_epoch_box_plot.pdf --plot_type box --x_axis "group" --y_axis "best_epoch" --x_axis_label "Models" --y_axis_label "Best Epoch" --x_tick_rotation 45 
+python visualize_best_model_stats.py --input best_model_info_TIMESTAMP.json --output best_epoch_box_plot.pdf --plot_type box --x_axis "group" --y_axis "best_epoch" --x_axis_label "Models" --y_axis_label "Best Epoch" --x_tick_rotation 45
 ```
 2. A violin plot for the best epoch of each model type:
 ```
-python visualize_best_model_stats.py --input best_model_info_20250618_162147.json --output best_epoch_violin_plot.pdf --plot_type violin --x_axis "group" --y_axis "best_epoch" --y_axis_label "Best Epoch" --x_tick_rotation 45 
+python visualize_best_model_stats.py --input best_model_info_TIMESTAMP.json --output best_epoch_violin_plot.pdf --plot_type violin --x_axis "group" --y_axis "best_epoch" --y_axis_label "Best Epoch" --x_tick_rotation 45
 ```
 3. A bar plot for the best epoch of each model type:
 ```
-python visualize_best_model_stats.py --input best_model_info_20250618_162147.json --output best_epoch_bar_plot.pdf --plot_type bar --y_axis "group" --x_axis "best_epoch" --x_axis_label "Best Epoch" --x_markers_on_bar_plot 
+python visualize_best_model_stats.py --input best_model_info_TIMESTAMP.json --output best_epoch_bar_plot.pdf --plot_type bar --y_axis "group" --x_axis "best_epoch" --x_axis_label "Best Epoch" --x_markers_on_bar_plot
 ```
 4. A scatter plot for that compares the best caption score by the best epoch:
 ```
-python visualize_best_model_stats.py --input best_model_info_20250618_162147.json --output best_epoch_v_best_caption_score_scatter_plot.pdf --plot_type scatter --y_axis "best_caption_score" --x_axis "best_epoch" --y_axis_label "Best Caption Score" --x_axis_label "Best Epoch" 
+python visualize_best_model_stats.py --input best_model_info_TIMESTAMP.json --output best_epoch_v_best_caption_score_scatter_plot.pdf --plot_type scatter --y_axis "best_caption_score" --x_axis "best_epoch" --y_axis_label "Best Caption Score" --x_axis_label "Best Epoch"
 ```
 
 Evaluating A* Solvability (via simulation of the full game) for each model using up to 100 samples from all_levels.json from each model. This returns astar_result_overall_averages.json, the average across all averages of metrics returned from all A* runs on tested levels. Returns from the following batch file are automatically plotted in plot_metrics.bat (described in the next section.)
@@ -500,7 +500,7 @@ Mar1and2-tile3x3-data.bat
 ```
 Once the data exists in the `Game_Mario/DATA` directory, you can train a tile embedding model in one of two ways. Train a block2vec model with this command, which uses an embedding dimension of 8:
 ```
-python train_block2vec.py --json_file "Game_Mario/DATA/Mar1and2_3x3_tiles.json" --output_dir "Mario-Mar1and2-block2vec8-embeddings0" --embedding_dim 8 --epochs 200 --batch_size 32
+python train_block2vec.py --json_file "Game_Mario/DATA/Mar1and2_3x3_tiles.json" --output_dir "Mario-Mar1and2-block2vec8-embeddings-seed0" --embedding_dim 8 --epochs 200 --batch_size 32
 ```
 The 8 appears in both the output directory and as the parameter to `--embedding_dim`. This parameter sets the length of the embedding vectors. You can set any length you want, but using a value equal to or greater than the number of tile types doesn't serve much purpose, since you could use one-hot encoding instead. The other type of embedding model is based on skipgrams, and can be trained with a command like this:
 ```
@@ -508,7 +508,7 @@ python train_skipgram.py --json_file "Game_Mario/DATA/Mar1and2_3x3_tiles.json" -
 ```
 If you want the final diffusion model to also be text conditional, then you will need to either train your own MLM model or use a pre-trained text encoder as described above. Diffusion models that use tile embeddings can be trained with text conditioning or without. The `train_diffusion.py` script is used as before, with the only addition being the use of the `--block_embedding_model_path` parameter to specify the save directory of the trained embedding model. This works for block2vec and skipgram. Here is an example using block2vec (which assumes the existance of a previously trained MLM model):
 ```
-python train_diffusion.py --augment --text_conditional --output_dir "Mario-Mar1and2-block2vec8-conditional0" --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --mlm_model_dir "Mario-Mar1and2-MLM-regular0" --block_embedding_model_path "Mario-Mar1and2-block2vec8-embeddings0" --plot_validation_caption_score
+python train_diffusion.py --augment --text_conditional --output_dir "Mario-Mar1and2-conditional-block2vec8-regular-seed0" --num_epochs 500 --json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json --val_json Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-validate.json --mlm_model_dir "Mario-Mar1and2-MLM-regular-seed0" --block_embedding_model_path "Mario-Mar1and2-block2vec8-embeddings-seed0" --plot_validation_caption_score
 ```
 Once you train a diffusion model, a copy of the tile embedding model is saved in the diffusion model directory and automatically loaded as needed whenever the diffusion model is loaded, which means that all downstream Python scripts used to generate level scenes from models can be used as normal without the need for any additional parameters related to the use of the tile embedding model.
 

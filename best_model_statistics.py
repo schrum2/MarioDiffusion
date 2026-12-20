@@ -4,12 +4,13 @@ import re
 from statistics import mean, median
 from tqdm import tqdm
 import datetime
+from util.naming_conventions import normalize_model_group
 
 root = os.getcwd()
 
 # Patterns for directory names
-cond_uncond_pattern = re.compile(r"^(Mar1and2-(?:conditional|unconditional)[\w\-]*?)(\d+)$")
-mlm_pattern = re.compile(r"^(Mar1and2-MLM[\w\-]*?)(\d+)$")
+cond_uncond_pattern = re.compile(r"^((?:Mario-)?Mar1and2-(?:conditional|unconditional)[\w\-]*?)(\d+)$")
+mlm_pattern = re.compile(r"^((?:Mario-)?Mar1and2-MLM[\w\-]*?)(\d+)$")
 
 # Output file names with timestamp
 timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -33,7 +34,7 @@ for name in tqdm(os.listdir(root), desc="Scanning model directories"):
     m_mlm = mlm_pattern.match(name)
 
     if m_cond:
-        group = m_cond.group(1)
+        group = normalize_model_group(m_cond.group(1))
         info_path = os.path.join(full_path, "best_model_info.json")
         if not os.path.exists(info_path):
             skipped_dirs.append({"directory": name, "reason": "missing best_model_info.json"})
@@ -57,7 +58,7 @@ for name in tqdm(os.listdir(root), desc="Scanning model directories"):
             skipped_dirs.append({"directory": name, "reason": f"error reading best_model_info.json: {e}"})
 
     elif m_mlm:
-        group = m_mlm.group(1)
+        group = normalize_model_group(m_mlm.group(1))
         info_path = os.path.join(full_path, "best_model_info.json")
         if not os.path.exists(info_path):
             skipped_dirs.append({"directory": name, "reason": "missing best_model_info.json"})

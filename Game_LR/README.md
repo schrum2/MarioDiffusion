@@ -66,11 +66,11 @@ The core training steps that occur in the batch file are the training of the tex
 Masked language modeling is used to train the text embedding model. 
 The following command line will train a text embedding model based on the Lode Runner data created before:
 ```
-python train_mlm.py --epochs 60000 --save_checkpoints --json Game_LR\DATA\LR_LevelsAndCaptions-regular-train.json --val_json Game_LR\DATA\LR_LevelsAndCaptions-regular-validate.json --test_json Game_LR\DATA\LR_LevelsAndCaptions-regular-test.json --pkl Game_LR\DATA\LR_Tokenizer-regular.pkl --output_dir LR-LR-MLM-regular0 --seed 0
+python train_mlm.py --epochs 60000 --save_checkpoints --json Game_LR\DATA\LR_LevelsAndCaptions-regular-train.json --val_json Game_LR\DATA\LR_LevelsAndCaptions-regular-validate.json --test_json Game_LR\DATA\LR_LevelsAndCaptions-regular-test.json --pkl Game_LR\DATA\LR_Tokenizer-regular.pkl --output_dir LR-LR-MLM-regular-seed0 --seed 0
 ```
 After training the text embedding model, you can train a diffusion model conditioned on text embeddings from the descriptive captions:
 ```
-python train_diffusion.py --augment --text_conditional --output_dir "LR-LR-conditional-regular0" --num_epochs 1000 --json Game_LR\DATA\LR_LevelsAndCaptions-regular-train.json --val_json Game_LR\DATA\LR_LevelsAndCaptions-regular-validate.json --pkl Game_LR\DATA\LR_Tokenizer-regular.pkl --mlm_model_dir LR-LR-MLM-regular0 --plot_validation_caption_score --seed 0 --game LR
+python train_diffusion.py --augment --text_conditional --output_dir "LR-LR-conditional-regular-seed0" --num_epochs 1000 --json Game_LR\DATA\LR_LevelsAndCaptions-regular-train.json --val_json Game_LR\DATA\LR_LevelsAndCaptions-regular-validate.json --pkl Game_LR\DATA\LR_Tokenizer-regular.pkl --mlm_model_dir LR-LR-MLM-regular-seed0 --plot_validation_caption_score --seed 0 --game LR
 ```
 You can also train a Lode Runner model using a pre-trained text encoder instead of training your own MLM transformer.
 Here is the easy way to launch the training and evaluation with a batch file:
@@ -85,29 +85,29 @@ You can also use the `train_diffusion.py` script directly to train a model howev
 These options are similar to what you can do with Mario levels.
 To generate unconditional levels (not based on text embeddings), use this batch file:
 ```
-batch\run_diffusion_multi.bat LR-LR-conditional-regular0 regular LR
+batch\run_diffusion_multi.bat LR-LR-conditional-regular-seed0 regular LR
 ```
 When used with Lode Runner, this batch file makes one set of 100 samples. It is essentially just running this command:
 ```
-python run_diffusion.py --model_path LR-LR-conditional-regular0 --num_samples 100 --save_as_json --output_dir LR-LR-conditional-regular0-unconditional-samples --game LR
+python run_diffusion.py --model_path LR-LR-conditional-regular-seed0 --num_samples 100 --save_as_json --output_dir LR-LR-conditional-regular-seed0-unconditional-samples --game LR
 ```
 Captions will be automatically assigned to the levels, and you can browse that data with this command:
 ```
-python ascii_data_browser.py LR-LR-conditional-regular0-unconditional-samples\all_levels.json LR
+python ascii_data_browser.py LR-LR-conditional-regular-seed0-unconditional-samples\all_levels.json LR
 ```
 But to actually provide captions to guide the level generation, use this command
 ```
-python text_to_level_diffusion.py --model_path LR-LR-conditional-regular0 --game LR
+python text_to_level_diffusion.py --model_path LR-LR-conditional-regular-seed0 --game LR
 ```
 Similarly, the GUI used with Mario can also be used with Lode Runner, like so:
 ```
-python interactive_tile_level_generator.py --model_path LR-LR-conditional-regular0 --load_data Game_LR/DATA/LR_LevelsAndCaptions-regular.json --game LR
+python interactive_tile_level_generator.py --model_path LR-LR-conditional-regular-seed0 --load_data Game_LR/DATA/LR_LevelsAndCaptions-regular.json --game LR
 ```
 As with Mario, additional settings are recommended when working with models trained on absence captions.
 
 You can also interactively evolve level scenes in the latent space of the conditional model:
 ```
-python evolve_interactive_conditional_diffusion.py --model_path LR-LR-conditional-regular0 --game LR
+python evolve_interactive_conditional_diffusion.py --model_path LR-LR-conditional-regular-seed0 --game LR
 ```
 
 ## Train unconditional diffusion models
@@ -122,19 +122,19 @@ train-diffusion.bat 0 LR none LR MLM single none 16 1000
 
 Just like with the text conditional model, you can get level samples from the batch file or a seperate command.
 ```
-batch\run_diffusion_multi.bat LR-LR-unconditional0 regular LR
+batch\run_diffusion_multi.bat LR-LR-unconditional-seed0 regular LR
 ```
 As before, to get more control, you can simply run this from the command line
 ```
-python run_diffusion.py --model_path LR-LR-unconditional0 --num_samples 100 --save_as_json --output_dir LR-LR-unconditional0-unconditional-samples --game LR
+python run_diffusion.py --model_path LR-LR-unconditional-seed0 --num_samples 100 --save_as_json --output_dir LR-LR-unconditional-seed0-unconditional-samples --game LR
 ```
 View the saved levels in the data browser
 ```
-python ascii_data_browser.py LR-LR-unconditional0-unconditional-samples\all_levels.json LR
+python ascii_data_browser.py LR-LR-unconditional-seed0-unconditional-samples\all_levels.json LR
 ```
 Interactively evolve level scenes in the latent space of the unconditional model:
 ```
-python evolve_interactive_unconditional_diffusion.py --model_path LR-LR-unconditional0 --game LR
+python evolve_interactive_unconditional_diffusion.py --model_path LR-LR-unconditional-seed0 --game LR
 ```
 
 ## Train Generative Adversarial Network (GAN) model

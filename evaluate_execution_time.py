@@ -2,6 +2,7 @@ import os
 import re
 import json
 import glob
+from util.naming_conventions import normalize_model_group
 
 ROOT_DIR = "."
 OUTPUT_DIR = os.path.join(ROOT_DIR, "training_runtimes")
@@ -44,13 +45,13 @@ def main():
 
         if not used_old:
             overall_raw = data.get("overall_runtime", {}).get("raw", {})
-            best_epoch_raw = data.get("time_to_best_epoch", {}).get("raw", {})
+            best_epoch_raw = (data.get("time_to_best_epoch") or {}).get("raw", {})
         else:
             overall_raw = data.get("raw", {})
             best_epoch_raw = None
 
         group_data = {
-            "group": group_name,
+            "group": normalize_model_group(group_name),
             "overall_runtime": {
                 "mean": overall_raw.get("mean"),
                 "std": overall_raw.get("std"),
@@ -62,7 +63,7 @@ def main():
                 "max": overall_raw.get("max"),
                 "individual_times": overall_raw.get("individual_times", [])
             },
-            "time_to_best_epoch": None if used_old else {
+            "time_to_best_epoch": None if used_old or not best_epoch_raw else {
                 "mean": best_epoch_raw.get("mean"),
                 "std": best_epoch_raw.get("std"),
                 "stderr": best_epoch_raw.get("stderr"),
@@ -75,7 +76,7 @@ def main():
             }
         }
         groupings.append(group_data)
-        group_lookup[group_name] = group_data
+        group_lookup[group_data["group"]] = group_data
 
     # Write the detailed output JSON
     output_path = os.path.join(OUTPUT_DIR, "all_grouped_runtimes_plus_best.json")
@@ -89,13 +90,16 @@ def main():
     combine_pairs = [
         ("Mar1and2-conditional-regular", "Mar1and2-MLM-regular", "MLM-regular"),
         ("Mar1and2-conditional-absence", "Mar1and2-MLM-absence", "MLM-absence"),
-        ("Mar1and2-conditional-negative", "Mar1and2-MLM-negative", "MLM-negative"),
+        ("Mar1and2-conditional-negative",
+         "Mar1and2-MLM-negative" if "Mar1and2-MLM-negative" in group_lookup else "Mar1and2-MLM-regular",
+         "MLM-negative"),
     ]
     # Track all groups that are part of a combined pair
     combined_groups = set()
     for cond, mlm, _ in combine_pairs:
-        combined_groups.add(cond)
-        combined_groups.add(mlm)
+        if cond in group_lookup and mlm in group_lookup:
+            combined_groups.add(cond)
+            combined_groups.add(mlm)
 
     # Add all individual means, skipping those in combined pairs
     for group in groupings:
