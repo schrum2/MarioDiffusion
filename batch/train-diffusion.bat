@@ -236,6 +236,7 @@ set DESCRIBE_ABSENCE_FLAG=
 if /I "%TYPE%"=="absence" set DESCRIBE_ABSENCE_FLAG=--describe_absence
 
 REM --- negative prompt training special case ---------------------------------
+set MODEL_TYPE=%TYPE%
 set DIFF_FLAGS=
 if /I "%TYPE%"=="negative" (
     set TYPE=regular
@@ -294,16 +295,16 @@ if /I "%UNCONDITIONAL%"=="true" (
         set MLM_OUTPUT=%GAME%-%DATA%-MLM-%TYPE%-seed%SEED%
         set TOKENIZER=%GAME_DIR%/DATA/%DATA%_Tokenizer-%TYPE%.pkl
         if /I "%USE_TILE_EMBED%"=="true" (
-            set MODEL_DIR=%GAME%-%DATA%-conditional-%TILE_TAG%-%TYPE%!CAPTION_LIMIT_TAG!-seed%SEED%
+            set MODEL_DIR=%GAME%-%DATA%-conditional-%TILE_TAG%-%MODEL_TYPE%!CAPTION_LIMIT_TAG!-seed%SEED%
         ) else (
-            set MODEL_DIR=%GAME%-%DATA%-conditional-%TYPE%!CAPTION_LIMIT_TAG!-seed%SEED%
+            set MODEL_DIR=%GAME%-%DATA%-conditional-%MODEL_TYPE%!CAPTION_LIMIT_TAG!-seed%SEED%
         )
     ) else (
         set MODEL_TAG=%MODEL%-%SPLIT%
         if /I "%USE_TILE_EMBED%"=="true" (
-            set MODEL_DIR=%GAME%-%DATA%-conditional-!MODEL_TAG!-%TILE_TAG%-%TYPE%!CAPTION_LIMIT_TAG!-seed%SEED%
+            set MODEL_DIR=%GAME%-%DATA%-conditional-!MODEL_TAG!-%TILE_TAG%-%MODEL_TYPE%!CAPTION_LIMIT_TAG!-seed%SEED%
         ) else (
-            set MODEL_DIR=%GAME%-%DATA%-conditional-!MODEL_TAG!-%TYPE%!CAPTION_LIMIT_TAG!-seed%SEED%
+            set MODEL_DIR=%GAME%-%DATA%-conditional-!MODEL_TAG!-%MODEL_TYPE%!CAPTION_LIMIT_TAG!-seed%SEED%
         )
     )
 )

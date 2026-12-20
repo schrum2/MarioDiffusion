@@ -1,3 +1,13 @@
+import re
+
+
+def normalize_model_group(name):
+    name = re.sub(r"^Mario-", "", name)
+    name = re.sub(r"-seed$", "", name)
+    name = re.sub(r"-(MiniLM|GTE)-single-", r"-\1-", name)
+    return re.sub(r"-(MiniLM|GTE)-multiple-", r"-\1split-", name)
+
+
 model_name_map = [
     ("Mar1and2-conditional-regular", "MLM-regular"),
     ("Mar1and2-conditional-absence", "MLM-absence"),
