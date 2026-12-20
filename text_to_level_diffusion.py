@@ -4,9 +4,11 @@ from level_dataset import visualize_samples, convert_to_level_format, positive_n
 from captions.caption_match import compare_captions, process_scene_segments
 from captions.LR_caption_match import compare_captions as lr_compare_captions, process_scene_segments as lr_process_scene_segments
 from captions.MM_caption_match import compare_captions as mm_compare_captions, process_scene_segments as mm_process_scene_segments
+from captions.MMLV_caption_match import process_scene_segments as mmlv_process_scene_segments
 from create_ascii_captions import assign_caption
 from LR_create_ascii_captions import assign_caption as lr_assign_caption
 from MM_create_ascii_captions import assign_caption as mm_assign_caption
+from MMLV_create_ascii_captions import assign_caption as mmlv_assign_caption
 from captions.MM2_caption_match import compare_captions as mm2_compare_captions
 from captions.MM2_caption_match import assign_caption as mm2_assign_caption
 from captions.MM2_caption_match import get_tile_categories as mm2_get_tile_categories
@@ -44,7 +46,9 @@ def parse_args():
     return parser.parse_args()
 
 class InteractiveLevelGeneration(InteractiveGeneration):
-    def __init__(self, args):
+    def __init__(self, args, interactive=True):
+        # interactive=False skips the "play this level?" prompts so other scripts can batch-generate
+        self.interactive = interactive
         super().__init__(
             {
                 "caption": str,
@@ -56,7 +60,7 @@ class InteractiveLevelGeneration(InteractiveGeneration):
                 "guidance_scale": float,
             },
             default_parameters={
-                "width":  width, #common_settings.MARIO_WIDTH,
+                "width":  common_settings.get_game_config(args.game)["width"],
                 "start_seed": 1,
                 "end_seed": 1,  # Will be set to start_seed if blank
                 "num_inference_steps": common_settings.NUM_INFERENCE_STEPS,
@@ -133,6 +137,9 @@ class InteractiveLevelGeneration(InteractiveGeneration):
         elif self.args.game == "MM-Simple" or self.args.game == "MM-Full":
             actual_caption = mm_assign_caption(scene, self.id_to_char, self.char_to_id, self.tile_descriptors, False, self.args.describe_absence)
             level_width = common_settings.MEGAMAN_WIDTH
+        elif self.args.game == "MMLV":
+            actual_caption = mmlv_assign_caption(scene, self.id_to_char, self.char_to_id, self.tile_descriptors, False, self.args.describe_absence)
+            level_width = common_settings.MEGAMAN_WIDTH
         elif self.args.game == "MM2":
             _, _, ground_chars = mm2_get_tile_categories(self.args.tileset)
             char_names = mm2_get_char_names(self.args.tileset)
@@ -140,8 +147,12 @@ class InteractiveLevelGeneration(InteractiveGeneration):
             level_width = common_settings.MM2_WIDTH
         else:
             raise ValueError(f"Unknown game: {self.args.game}")
-        
-        if args.game == "LR":
+
+        # Kept so batch callers can read back what was generated
+        self.last_scene = scene
+        self.last_actual_caption = actual_caption
+
+        if self.args.game == "LR":
             print(f"Describe resulting image: {actual_caption}")
             lr_compare_score = lr_compare_captions(param_values.get("caption", ""), actual_caption)
             print(f"Comparison score: {lr_compare_score}")
@@ -159,7 +170,7 @@ class InteractiveLevelGeneration(InteractiveGeneration):
                 verbose=True
             )
 
-        elif args.game == "Mario":
+        elif self.args.game == "Mario":
             #print(f"Describe resulting image: {actual_caption}")
             compare_score = compare_captions(param_values.get("caption", ""), actual_caption)
             print(f"Comparison score: {compare_score}")
@@ -178,7 +189,7 @@ class InteractiveLevelGeneration(InteractiveGeneration):
             )
 
             # Ask if user wants to play level
-            play_level = input("Do you want to play this level? (y/n): ").strip().lower()
+            play_level = input("Do you want to play this level? (y/n): ").strip().lower() if self.interactive else 'n'
             if play_level == 'y':
                 print("Playing level...")
                 char_grid = scene_to_ascii(scene, self.id_to_char, False)
@@ -208,6 +219,21 @@ class InteractiveLevelGeneration(InteractiveGeneration):
                 verbose=True
             )
 
+        elif self.args.game == "MMLV":
+            print(f"Describe resulting image: {actual_caption}")
+            # Scored with locations, since the prompt may give them and actual_caption doesn't
+            mmlv_process_scene_segments(
+                scene=scene,
+                segment_width=level_width,
+                prompt=param_values.get("caption", ""),
+                id_to_char=self.id_to_char,
+                char_to_id=self.char_to_id,
+                tile_descriptors=self.tile_descriptors,
+                describe_locations=True,
+                describe_absence=self.args.describe_absence,
+                verbose=True
+            )
+
         elif self.args.game == "MM2":
             print(f"Describe resulting image: {actual_caption}")
             # MM2 has no process_scene_segments, so just score the whole scene
@@ -215,7 +241,7 @@ class InteractiveLevelGeneration(InteractiveGeneration):
             print(f"Comparison score: {compare_score}")
 
             # Ask if user wants to play level
-            play_level = input("Do you want to play this level? (y/n): ").strip().lower()
+            play_level = input("Do you want to play this level? (y/n): ").strip().lower() if self.interactive else 'n'
             if play_level == 'y':
                 print("Playing level...")
                 # Mario Maker 2 has no Java simulator, so use the Python A* traversability check
@@ -277,7 +303,7 @@ class InteractiveLevelGeneration(InteractiveGeneration):
 
         param_values["output_type"] = "tensor"
 
-        config = common_settings.get_game_config(args.game)
+        config = common_settings.get_game_config(self.args.game)
         param_values["height"] = config["height"]
         param_values["width"] = config["width"]
 

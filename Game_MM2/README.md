@@ -80,7 +80,7 @@ python merge_shards.py --output Game_MM2\DATA\MM2_LevelsAndCaptions-llm.json --s
 ```
 This reconstructs the shard filenames the same way `llm_ascii_to_caption.py` named them, stitches the scenes back together in their original order, and writes the complete dataset to `Game_MM2\DATA\MM2_LevelsAndCaptions-llm.json`.
 
-Splitting the work with `--shard-index`/`--shard-count` is simple, but it does mean picking a shard count up front and manually merging the results afterward. You can also make multiple machines manage the work on their own and assembly the final file automatically by using `caption_coordinator.py` and `caption_worker.py` instead. In the example below, we will actually collect captions from two different LLMs at the same time.
+Splitting the work with `--shard-index`/`--shard-count` is simple, but it does mean picking a shard count up front and manually merging the results afterward. You can also make multiple machines manage the work on their own and assemble the final file automatically by using `caption_coordinator.py` and `caption_worker.py` instead. In the example below, we will actually collect captions from two different LLMs at the same time.
 
 Start the coordinator once, on any one machine the others can reach over the network, listing all LLMs that will be used:
 ```
@@ -102,7 +102,7 @@ python split_data.py --json_file Game_MM2\DATA\MM2_LevelsAndCaptions-llm.json --
 ```
 Once the data is split, you can use `train-diffusion.bat` like usual:
 ```
-train-diffusion.bat 0 MM2 llm MM2 CLIP single none 0 500 gemma4:12b_captions qwen3.5:9b_captions
+train-diffusion.bat 0 MM2 llm MM2 CLIP single none 0 500 5 yes yes gemma4:12b_captions qwen3.5:9b_captions
 ```
 The dataset gets even more interesting when you add captions generated from commercial LLMs. However, using
 a commercial LLM means you have to provide the appropriate API key first.

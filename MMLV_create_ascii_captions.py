@@ -12,10 +12,17 @@ import os
 from collections import namedtuple
 
 from captions.util import extract_tileset, describe_quantity, count_caption_phrase, flood_fill
+from Game_MMLV.vglc_to_mmlv import (MULTI_TILE_CHUNKS, SPIKE_ANCHOR_CHARS, SPIKE_CHAR,
+                                    find_char_chunks, spike_direction)
 
 import util.common_settings as common_settings
 
 
+# Bump this whenever a change is meant to alter the captions. Datasets record it under
+# CAPTION_VERSION_KEY so captions/MMLV_caption_match.py can tell whether a dataset's captions still
+# match the captioner that will describe generated levels.
+CAPTIONER_VERSION = 1
+CAPTION_VERSION_KEY = "caption_version"
 
 
 # The last row of the scene (0-indexed). Kept as a fallback and as a default for the
@@ -33,12 +40,6 @@ MAX_FLOOR_THICKNESS = 2
 # A vertical opening this tall or shorter is too small for Mega Man to pass through, so it
 # does not break a wall. Two rows is a doorway.
 MAX_IMPASSABLE_GAP = 1
-
-# Every scene is captioned at two levels of detail, and save_level_data writes both, so a
-# dataset carries a coarse and a fine wording of the same scene under one caption key.
-GENERIC = "generic"    # families: "one enemy", "one door", "one conveyor"
-SPECIFIC = "specific"  # members:  "one sniper joe", "one boss door", "one right conveyor"
-DETAIL_LEVELS = (GENERIC, SPECIFIC)
 
 
 def _pair(word):
@@ -59,7 +60,7 @@ ENEMY_NAMES = {
     "e": _pair("screw bomber"),
     "f": ("big eye", "big eyes"),
     "g": _pair("spine"),
-    "h": ("crazy razy", "crazy razys"),
+    "h": ("crazy razy", "crazy razies"),
     "i": _pair("watcher"),
     "I": _pair("tackle fire"),
     "j": _pair("killer bullet"),
@@ -68,41 +69,82 @@ ENEMY_NAMES = {
     "o": _pair("mambu spawner"),
     "p": _pair("footholder"),
     "r": _pair("sniper joe"),
+    "S": ("boss", "bosses"),
 }
 
-# Tile types that carry no phrase of their own in the Mega Man captioner. Each is counted and
-# named at both detail levels; the two wordings differ only where a family has more than one
-# member, which is why most rows repeat themselves.
+# Power-up and hazard identities, from Game_MMLV/MMLV.json and util/descriptive_tilesets.py.
+# Like the enemies, each is counted per tile under its own name instead of pooled into one
+# "powerups" or "hazards" phrase, the way the Mario Maker 2 captioner names every tile.
+POWERUP_NAMES = {
+    "W": ("large weapon energy", "large weapon energies"),
+    "w": ("small weapon energy", "small weapon energies"),
+    "L": ("large life energy", "large life energies"),
+    "l": ("small life energy", "small life energies"),
+    "+": _pair("1-up"),
+    "*": _pair("yashichi"),
+}
+
+HAZARD_NAMES = {
+    "C": _pair("hazard block"),
+    "G": _pair("right fire emitter"),
+    "J": _pair("left fire emitter"),
+}
+
+# Lava is placed tile by tile, so each connected body of it is one pool, described by its
+# length instead of counted per tile: "one long lava pool at left." Lava floods down from its
+# surface (see flood_liquids_down in Game_MMLV/mmlv_to_vglc.py), so a pool's depth is
+# incidental and it is measured by width.
+LAVA_CHAR = "!"
+LAVA_NAMES = _pair("lava pool")
+
+# A lava pool or spike pit up to this wide is short, a wider one long, and one spanning the
+# whole scene full. Splits spike pits in 16x16 scenes about 60% short, 35% long, 5% full; no
+# downloaded level has lava yet, so pools borrow the same split.
+SHORT_STRIP_MAX = 3
+
+# Spikes point away from the block they sit on (spike_direction), which separates what they
+# are part of. Spikes pointing up either line a pit, boxed in by solid blocks at both ends, or
+# sit loose on the floor. A spike pit is one object per connected strip, described by its
+# width like a lava pool; every other spike is counted tile by tile, by the surface it is on.
+SPIKE_NAMES = {
+    "pit": _pair("spike pit"),
+    "floor": _pair("floor spike"),
+    "ceiling": _pair("ceiling spike"),
+    "wall": _pair("wall spike"),
+}
+
+# Tile types that carry no phrase of their own in the Mega Man captioner, each counted and
+# named on its own.
 #
 # Conveyors and breakable blocks are solid, so they also take part in the floor, platform and
 # cluster logic further down. The count here is additional information about the same tiles,
 # not a replacement, in the same way that a footholder is both an enemy and a moving platform.
 # `multi_tile` marks the types that occupy more than one tile in Mega Man Maker, per the
-# footprint tables in Game_MMLV/mmlv_to_vglc.py: a boss door is 2x4, a key door 1x3 or 3x1, a
-# teleporter 2x2, and conveyors and platform tracks run to any length. Those are counted as
-# connected structures, so one 2x4 boss door reads as "one boss door" rather than "several
-# doors". The genuinely 1x1 types are counted tile by tile.
-TileType = namedtuple("TileType", "chars generic specific multi_tile")
+# footprint tables in Game_MMLV/mmlv_to_vglc.py: a boss door is 2x4 or 4x2, a key door 1x3 or
+# 3x1, a teleporter 2x2, and conveyors and platform tracks run to any length. Those are counted
+# as objects by find_objects, so one 2x4 boss door reads as "one boss door" rather than
+# "several doors", and two teleporters placed side by side still read as two. The genuinely 1x1
+# types are counted tile by tile.
+TileType = namedtuple("TileType", "chars names multi_tile")
 
 MMLV_TILE_TYPES = (
-    TileType(">",   _pair("conveyor"),        _pair("right conveyor"), True),
-    TileType("E",   _pair("conveyor"),        _pair("left conveyor"),  True),
-    TileType("VY",  _pair("door"),            _pair("key door"),       True),
-    TileType("D",   _pair("door"),            _pair("boss door"),      True),
-    TileType("T",   _pair("teleporter"),      _pair("teleporter"),     True),
-    TileType("=",   _pair("platform path"),   _pair("platform path"),  True),
-    TileType("K",   _pair("key"),             _pair("key"),            False),
-    TileType("X",   _pair("checkpoint"),      _pair("checkpoint"),     False),
-    TileType("s",   _pair("spring"),          _pair("spring"),         False),
-    TileType("x",   _pair("fan"),             _pair("fan"),            False),
-    TileType("Z",   _pair("level exit"),      _pair("level exit"),     False),
-    TileType("P",   _pair("spawn point"),     _pair("spawn point"),    False),
-    TileType("t",   _pair("fake block"),      _pair("fake block"),     False),
+    TileType(">",   _pair("right conveyor"),  True),
+    TileType("E",   _pair("left conveyor"),   True),
+    TileType("VY",  _pair("key door"),        True),
+    TileType("D",   _pair("boss door"),       True),
+    TileType("T",   _pair("teleporter"),      True),
+    TileType("=",   _pair("platform path"),   True),
+    TileType("K",   _pair("key"),             False),
+    TileType("X",   _pair("checkpoint"),      False),
+    TileType("s",   _pair("spring"),          False),
+    TileType("x",   _pair("fan"),             False),
+    TileType("Z",   _pair("level exit"),      False),
+    TileType("P",   _pair("spawn point"),     False),
+    TileType("t",   _pair("fake block"),      False),
 )
 
 # Moving platforms are found as horizontal runs rather than counted as tiles, so they are
-# labelled separately. The generic pass calls every run a moving platform; the specific pass
-# names the run after the tile it is built from.
+# labelled separately, each run named after the tile it is built from.
 MOVING_PLATFORM_NAMES = {
     "F": _pair("falling platform"),
     "M": _pair("moving platform"),
@@ -110,11 +152,45 @@ MOVING_PLATFORM_NAMES = {
     "p": _pair("footholder platform"),
 }
 
+# The biggest single breakable block is 2x2, so a cluster of more cells than this has to be
+# several blocks: a thick wall or mass to dig through rather than one obstacle. Those clusters
+# are called large; the rest keep the plain cluster phrase.
+LARGE_CLUSTER_CELLS = 4
+
+# Names for the features that are found by their shape rather than by a tile of their own. These
+# and the tables above are the vocabulary captions/MMLV_caption_match.py builds its phrase bank
+# from, so renaming one here renames it in the scorer too.
+PLATFORM_NAMES = _pair("platform")
+DISAPPEARING_BLOCK_NAMES = _pair("disappearing block")
+BREAKABLE_BLOCK_NAMES = _pair("breakable block")
+LOOSE_BLOCK_NAMES = _pair("loose block")
+TOWER_NAMES = _pair("tower")
+RECTANGULAR_CLUSTER_NAMES = _pair("rectangular block cluster")
+IRREGULAR_CLUSTER_NAMES = _pair("irregular block cluster")
+
+
+def tile_structure_names(singular, plural):
+    """The (singular, plural) names describe_tile_structures gives a family of tiles: alone, in
+    a cluster, and in a large cluster."""
+    return ((singular, plural),
+            (singular + " cluster", singular + " clusters"),
+            ("large " + singular + " cluster", "large " + singular + " clusters"))
+
+
+# A moving platform sits on one node of its own track, and that node decodes to the platform
+# 'M' instead of '=', so 'M' joins the track on either side of it rather than splitting it.
+TRACK_CHAR = "="
+TRACK_CONNECTORS = "M"
+
 # This is used for describing locations, but it doesn't work well
 STANDARD_WIDTH = common_settings.MEGAMAN_WIDTH
 
 LEFT = STANDARD_WIDTH / 3
 RIGHT = STANDARD_WIDTH - LEFT
+
+# Something spanning more than this share of the scene's width is everywhere rather than in
+# one third of it, so it reads "across" instead of being placed by its midpoint
+ACROSS_FRACTION = 2 / 3
 
 
 # Could define these via the command line, but for now they are hardcoded
@@ -140,12 +216,21 @@ def describe_location(x):
     return "right"
 
 
+def describe_span(start_x, end_x):
+    """The location phrase for something covering columns start_x to end_x: "across" when it
+    spans most of the scene's width (ACROSS_FRACTION)"""
+    if end_x - start_x + 1 > ACROSS_FRACTION * STANDARD_WIDTH:
+        return "across"
+    return "at " + describe_location((start_x + end_x) / 2.0)
+
+
 def find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor, min_run_length=2, require_above_below_not_solid=False, exclude_rows = [], already_accounted = set()):
     """
     Finds horizontal lines (runs) of tiles with the target descriptor.
     - Skips the FLOOR row
     - Can require non-solid space above and below (for platforms)
-    - exclude_rows may not be needed because of the alread_accounted set
+    - Skips tiles in already_accounted, so a moving platform or key door that is solid isn't
+      also found as a plain platform; exclude_rows may not be needed because of it
     Returns a list of (y, start_x, end_x) tuples
     """
     lines = []
@@ -164,7 +249,7 @@ def find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor
             tile_char = id_to_char[scene[y][x]]
             descriptors = tile_descriptors.get(tile_char, [])
 
-            if target_descriptor not in descriptors:
+            if target_descriptor not in descriptors or (y, x) in already_accounted:
                 x += 1
                 continue
 
@@ -196,7 +281,7 @@ def find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor
                 tile_char = id_to_char[scene[y][x]]
                 descriptors = tile_descriptors.get(tile_char, [])
 
-                if target_descriptor in descriptors:
+                if target_descriptor in descriptors and (y, x) not in already_accounted:
                     if require_above_below_not_solid:
                         if y > 0 and "solid" in tile_descriptors.get(id_to_char[scene[y - 1][x]], []):
                             break
@@ -229,13 +314,13 @@ def describe_horizontal_lines(lines, label, describe_locations, describe_absence
         if coarse_locations:
             location_counts = {}
             for y, start_x, end_x in sorted(lines):
-                location_str = f"{describe_location((end_x + start_x)/2.0)}"
+                location_str = describe_span(start_x, end_x)
                 if location_str in location_counts:
                     location_counts[location_str] += 1
                 else:
                     location_counts[location_str] = 1
 
-            return " " + ". ".join([f"{describe_quantity(count) if coarse_counts else count} {label}{'s' if pluralize and count > 1 else ''} at {location}" for location, count in location_counts.items()]) + "."
+            return " " + ". ".join([f"{describe_quantity(count) if coarse_counts else count} {label}{'s' if pluralize and count > 1 else ''} {location}" for location, count in location_counts.items()]) + "."
             
         else:
             parts = []
@@ -253,17 +338,21 @@ def describe_horizontal_lines(lines, label, describe_locations, describe_absence
         return f" {describe_quantity(count) if coarse_counts else count} {label}{'s' if pluralize and count != 1 else ''}."
 
 
-def find_char_structures(scene, id_to_char, chars, already_accounted):
+def find_char_structures(scene, id_to_char, chars, already_accounted, diagonal=False):
     """Connected groups of tiles drawn from `chars`, as a list of sets of (row, col).
 
     find_solid_structures flood-fills by descriptor, which would pull key doors in with the
     breakable blocks and breakable blocks in with the terrain. This fills over an explicit
     set of characters instead, so a family of tiles can be recognised as its own structures
-    while still being made of solid tiles.
+    while still being made of solid tiles. `diagonal` also joins tiles that only touch at a
+    corner.
     """
     chars = set(chars)
     targets = {(r, c) for r, row in enumerate(scene) for c, t in enumerate(row)
                if id_to_char[t] in chars and (r, c) not in already_accounted}
+    steps = ((-1, 0), (1, 0), (0, -1), (0, 1))
+    if diagonal:
+        steps += ((-1, -1), (-1, 1), (1, -1), (1, 1))
     structures = []
     # Walk the tiles in reading order so the phrases come out left to right rather than in
     # whatever order the set happens to yield.
@@ -275,7 +364,7 @@ def find_char_structures(scene, id_to_char, chars, already_accounted):
         structure = {start}
         while stack:
             r, c = stack.pop()
-            for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            for dr, dc in steps:
                 neighbour = (r + dr, c + dc)
                 if neighbour in targets:
                     targets.discard(neighbour)
@@ -283,6 +372,124 @@ def find_char_structures(scene, id_to_char, chars, already_accounted):
                     stack.append(neighbour)
         structures.append(structure)
     return structures
+
+
+def find_footprint_objects(scene, id_to_char, ch, already_accounted):
+    """One set of (row, col) per placed object of a fixed-footprint tile: teleporter, boss door,
+    key door.
+
+    Flood fill would merge two teleporters placed side by side into one, so the cells are cut
+    into the footprints the reverse converter rebuilds objects from (MULTI_TILE_CHUNKS), trying
+    the shapes in its order. Cells left over belong to an object cropped by the scene edge or
+    partly drawn over by another tile; each connected piece of those still counts as one object.
+    """
+    rows = ["".join(id_to_char[t] for t in row) for row in scene]
+    claimed = set(already_accounted)
+    objects = []
+    for shape in MULTI_TILE_CHUNKS[ch]:
+        anchor_c, anchor_r = shape["anchor"]
+        anchors, members = find_char_chunks(rows, ch, shape["cells"], shape["anchor"], exclude=claimed)
+        for r, c in anchors:
+            top, left = r - anchor_r, c - anchor_c
+            objects.append({(top + dr, left + dc) for dc, dr in shape["cells"]})
+        claimed |= members
+    return objects + find_char_structures(scene, id_to_char, ch, claimed)
+
+
+def find_tracks(scene, id_to_char, already_accounted):
+    """One set of (row, col) per moving platform track, holding just its '=' cells.
+
+    A track can step diagonally, so corner contact keeps it in one piece, and the platform
+    riding it bridges the node it sits on (see TRACK_CONNECTORS).
+    """
+    pieces = find_char_structures(scene, id_to_char, TRACK_CHAR + TRACK_CONNECTORS,
+                                  already_accounted, diagonal=True)
+    tracks = [{(r, c) for r, c in piece if id_to_char[scene[r][c]] == TRACK_CHAR} for piece in pieces]
+    return [track for track in tracks if track]
+
+
+def find_spike_groups(scene, id_to_char, already_accounted):
+    """The scene's spikes as (kind, cells) pairs, kind being a SPIKE_NAMES key. A spike pit is
+    one pair per connected strip; every other spike is a pair of its own.
+
+    Spikes are split by the way they point first, so a pit is only ever made of upward spikes.
+    An upward strip is a pit when both of its ends are boxed in, by a solid block level with it
+    or just above it, or by the edge of the scene: it is sunk into or flush with the floor
+    rather than sitting on it.
+    """
+    rows = ["".join(id_to_char[t] for t in row) for row in scene]
+    width = len(rows[0]) if rows else 0
+    # Beyond the edge of the scene counts as solid: a spike there is anchored to a block the
+    # crop cut off, like a column of wall spikes whose wall is in the next scene over.
+    edge = "#"
+    padded = [edge * (width + 2)] + [edge + row + edge for row in rows] + [edge * (width + 2)]
+    by_kind = {"up": set(), "wall": set(), "ceiling": set()}
+    for r, row in enumerate(rows):
+        for c, ch in enumerate(row):
+            if ch != SPIKE_CHAR or (r, c) in already_accounted:
+                continue
+            direction = spike_direction(padded, r + 1, c + 1, SPIKE_ANCHOR_CHARS)
+            kind = {"up": "up", "down": "ceiling"}.get(direction, "wall")
+            by_kind[kind].add((r, c))
+
+    # The spike at either end of a column of wall spikes can rest on the floor or hang from the
+    # ceiling, which points it up or down, but it is still on the wall. A lone upward or
+    # downward spike directly above or below a wall spike, with no spike of its own kind beside
+    # it, counts as a wall spike.
+    changed = True
+    while changed:
+        changed = False
+        for kind in ("up", "ceiling"):
+            for r, c in sorted(by_kind[kind]):
+                beside = (r, c - 1) in by_kind[kind] or (r, c + 1) in by_kind[kind]
+                capping = (r - 1, c) in by_kind["wall"] or (r + 1, c) in by_kind["wall"]
+                if capping and not beside:
+                    by_kind[kind].discard((r, c))
+                    by_kind["wall"].add((r, c))
+                    changed = True
+
+    def strips(cells):
+        # Flood fill only within `cells`, so the other directions' spikes stay out.
+        others = {(r, c) for r, row in enumerate(rows) for c, _ in enumerate(row)} - cells
+        return find_char_structures(scene, id_to_char, SPIKE_CHAR, others)
+
+    def boxed_in(strip_rows, col):
+        if col < 0 or col >= width:
+            return True
+        return any(0 <= r < len(rows) and rows[r][col] in SPIKE_ANCHOR_CHARS
+                   for r in strip_rows | {min(strip_rows) - 1})
+
+    groups = []
+    for strip in strips(by_kind["up"]):
+        strip_rows = {r for r, _ in strip}
+        cols = [c for _, c in strip]
+        if boxed_in(strip_rows, min(cols) - 1) and boxed_in(strip_rows, max(cols) + 1):
+            groups.append(("pit", strip))
+        else:
+            groups += [("floor", {cell}) for cell in sorted(strip)]
+    for kind in ("ceiling", "wall"):
+        groups += [(kind, {cell}) for cell in sorted(by_kind[kind])]
+    return groups
+
+
+def find_objects(scene, id_to_char, chars, already_accounted):
+    """One set of (row, col) per placed object of a multi-tile type, for each char in `chars`.
+
+    Each char is grouped on its own, so a vertical key door touching a horizontal one is still
+    two key doors, though both count under the same name.
+    """
+    objects = []
+    for ch in chars:
+        if ch in MULTI_TILE_CHUNKS:
+            objects += find_footprint_objects(scene, id_to_char, ch, already_accounted)
+        elif ch == TRACK_CHAR:
+            objects += find_tracks(scene, id_to_char, already_accounted)
+        elif ch == SPIKE_CHAR:
+            objects += [cells for _kind, cells in find_spike_groups(scene, id_to_char, already_accounted)]
+        else:
+            objects += find_char_structures(scene, id_to_char, ch, already_accounted)
+    # Left to right, as find_char_structures orders them, so the phrases keep that order.
+    return sorted(objects, key=lambda cells: min((c, r) for r, c in cells))
 
 
 def describe_structure_counts(structures, names, describe_locations=False):
@@ -298,15 +505,14 @@ def describe_structure_counts(structures, names, describe_locations=False):
         count = len(items)
         label = plural if pluralize and count > 1 else singular
         text = f" {describe_quantity(count) if coarse_counts else count} {label}"
-        text += f" at {where}." if where else "."
+        text += f" {where}." if where else "."
         return (text, set().union(*items))
 
     if describe_locations and coarse_locations:
         by_location = {}
         for struct in structures:
-            rows = [r for r, _ in struct]
             cols = [c for _, c in struct]
-            where = describe_location((min(cols) + max(cols)) / 2.0)
+            where = describe_span(min(cols), max(cols))
             by_location.setdefault(where, []).append(struct)
         return [phrase(group, where) for where, group in by_location.items()]
 
@@ -316,29 +522,29 @@ def describe_structure_counts(structures, names, describe_locations=False):
 def describe_tile_structures(structures, singular, plural, describe_locations=False,
                              describe_absence=False):
     """Phrases for groups of one tile family: a lone tile keeps its own name, a group of two
-    or more becomes a cluster of them. Returns (phrase, coordinates) tuples.
+    or more becomes a cluster of them, and a cluster bigger than LARGE_CLUSTER_CELLS a large
+    cluster. Returns (phrase, coordinates) tuples.
     """
     singles = [s for s in structures if len(s) == 1]
-    clusters = [s for s in structures if len(s) > 1]
+    clusters = [s for s in structures if 1 < len(s) <= LARGE_CLUSTER_CELLS]
+    large = [s for s in structures if len(s) > LARGE_CLUSTER_CELLS]
     result = []
 
-    for items, (one, many) in ((singles, (singular, plural)),
-                               (clusters, (singular + " cluster", singular + " clusters"))):
+    for items, (one, many) in zip((singles, clusters, large), tile_structure_names(singular, plural)):
         if not items:
             continue
         if describe_locations and coarse_locations:
             # One phrase per location, so "two breakable blocks at left bottom" stays true.
             by_location = {}
             for struct in items:
-                rows = [r for r, _ in struct]
                 cols = [c for _, c in struct]
-                where = describe_location((min(cols) + max(cols)) / 2.0)
+                where = describe_span(min(cols), max(cols))
                 by_location.setdefault(where, []).append(struct)
             for where, group in by_location.items():
                 count = len(group)
                 label = many if pluralize and count > 1 else one
                 coords = set().union(*group)
-                result.append((f" {describe_quantity(count) if coarse_counts else count} {label} at {where}.", coords))
+                result.append((f" {describe_quantity(count) if coarse_counts else count} {label} {where}.", coords))
         else:
             count = len(items)
             label = many if pluralize and count > 1 else one
@@ -392,20 +598,20 @@ def describe_structures(structures, ceiling_row=CEILING, floor_row=FLOOR, descri
 
 
         if not attached_to_ceiling and width <= 2 and height >= 3 and in_contact_with_floor:
-            desc = "tower"
+            desc = TOWER_NAMES[0]
         elif all((r, c) in struct for r in range(min_row, max_row + 1) for c in range(min_col, max_col + 1)):
-            desc = "rectangular block cluster"
+            desc = RECTANGULAR_CLUSTER_NAMES[0]
         #elif not attached_to_ceiling and width >= 3 and height <= 2 and in_contact_with_floor:
         #    desc = "wall"
         else:
-            desc = "irregular block cluster"
+            desc = IRREGULAR_CLUSTER_NAMES[0]
 
         if debug:
             print(f"{desc} at {min_row} {max_row} {min_col} {max_col}: {struct}: attached_to_ceiling: {attached_to_ceiling}, in_contact_with_floor: {in_contact_with_floor}")
 
         if describe_locations:
             if coarse_locations:
-                desc += " at " + describe_location((min_col + max_col) / 2.0)
+                desc += " " + describe_span(min_col, max_col)
             else:
                 desc += f" from row {min_row} to {max_row}, columns {min_col} to {max_col}"
 
@@ -432,8 +638,8 @@ def describe_structures(structures, ceiling_row=CEILING, floor_row=FLOOR, descri
             # Pluralize the first word
             words = desc.split()
             for i in range(len(words)):
-                if words[i] == "tower":
-                    words[i] = "towers"
+                if words[i] == TOWER_NAMES[0]:
+                    words[i] = TOWER_NAMES[1]
                 #elif words[i] == "wall":
                 #    words[i] = "walls"
                 elif words[i] == "cluster":
@@ -444,7 +650,7 @@ def describe_structures(structures, ceiling_row=CEILING, floor_row=FLOOR, descri
 
     # Handle absence descriptions if needed
     if describe_absence:
-        absent_types = {"tower": set(), "rectangular block cluster": set(), "irregular block cluster": set()}
+        absent_types = {names[0]: set() for names in (TOWER_NAMES, RECTANGULAR_CLUSTER_NAMES, IRREGULAR_CLUSTER_NAMES)}
         described_types = desc_to_structs.keys()
         
         for absent_type in absent_types:
@@ -770,34 +976,27 @@ def analyze_floor(scene, wall_ids, describe_absence, floor_row=FLOOR, ladder_ids
 
 
 def generate_captions(dataset_path, tileset_path, output_path, describe_locations=True, describe_absence=False,
-                      caption_mode="legacy", caption_key="deterministic_captions", details=DETAIL_LEVELS):
+                      caption_mode="legacy", caption_key="deterministic_captions"):
     """Processes the dataset and generates captions for each level scene."""
     # Load dataset
     with open(dataset_path, "r") as f:
         dataset = json.load(f)
     save_level_data(dataset, tileset_path, output_path, describe_locations, describe_absence,
-                    caption_mode=caption_mode, caption_key=caption_key, details=details)
+                    caption_mode=caption_mode, caption_key=caption_key)
     print(f"Captioned dataset saved to {output_path}")
 
 def save_level_data(dataset, tileset_path, output_path, describe_locations=True, describe_absence=False,
-                    caption_mode="legacy", caption_key="deterministic_captions", details=DETAIL_LEVELS):
-    """Add deterministic captions to every scene, one per entry in `details`.
+                    caption_mode="legacy", caption_key="deterministic_captions"):
+    """Add a deterministic caption to every scene.
 
-    "keyed" stores them as a list under caption_key (default "deterministic_captions"), which
-    is how a scene carries both the generic and the specific wording at once; level_dataset
-    pools a key's captions and draws one per access, so both wordings train the same model.
-    "legacy" has only the single "caption" string, so it stores the first requested detail
-    level and nothing else. Either way every other input attribute is copied through, so a
-    dataset that already carries metadata or LLM captions accumulates sources rather than
-    being replaced.
+    "keyed" stores it as a one-element list under caption_key (default
+    "deterministic_captions"), so a scene can carry captions from several sources at once;
+    "legacy" stores it in the single "caption" string. Either way every other input attribute
+    is copied through, so a dataset that already carries metadata or LLM captions accumulates
+    sources rather than being replaced. Each entry also records the captioner's version
+    (CAPTION_VERSION_KEY), on the entry rather than beside the file so it survives splitting,
+    shuffling and combining datasets.
     """
-    details = tuple(details)
-    if not details:
-        raise ValueError("details must name at least one detail level")
-    for level in details:
-        if level not in DETAIL_LEVELS:
-            raise ValueError(f"detail must be one of {DETAIL_LEVELS}, got {level!r}")
-
     tile_chars, id_to_char, char_to_id, tile_descriptors = extract_tileset(tileset_path)
 
     # Generate captions
@@ -811,18 +1010,18 @@ def save_level_data(dataset, tileset_path, output_path, describe_locations=True,
         else:
             scene = combined_scene
             data = None
-        captions = [assign_caption(scene, id_to_char, char_to_id, tile_descriptors,
-                                   describe_locations, describe_absence, data, detail=level)
-                    for level in details]
+        caption = assign_caption(scene, id_to_char, char_to_id, tile_descriptors,
+                                 describe_locations, describe_absence, data)
 
         # Copy all input attributes (metadata + captions from other sources) so they carry
         # through; only the scene/caption fields below are (re)written.
         entry = dict(combined_scene) if is_dict else {}
         entry["scene"] = scene
         if caption_mode == "keyed":
-            entry[caption_key] = captions
+            entry[caption_key] = [caption]
         else:
-            entry["caption"] = captions[0]
+            entry["caption"] = caption
+        entry[CAPTION_VERSION_KEY] = CAPTIONER_VERSION
         captioned_dataset.append(entry)
 
     # Save new dataset with captions
@@ -942,35 +1141,125 @@ def count_by_char(scene, char_to_id, chars, names, describe_absence, exclude=set
     return phrase, coords
 
 
-def describe_tile_type_counts(scene, id_to_char, char_to_id, detail, describe_absence,
-                              describe_locations=False, already_accounted=frozenset()):
-    """Phrases for the MMLV tile types that have no structural description of their own.
+def describe_named_counts(scene, char_to_id, family_ids, names_table, family_names, describe_absence):
+    """One counting phrase per named member of a tile family (enemies, power-ups, hazards),
+    with its coordinates: " two mets. one sniper joe."
 
-    At GENERIC detail the members of a family share one phrase ("two doors"); at SPECIFIC
-    detail each member is named ("one boss door. one key door."). Multi-tile types are
-    counted as connected structures, one phrase per object rather than per tile.
+    Characters sharing a name in `names_table` are counted together (the two octopus battery
+    orientations are one enemy). A family member the table does not cover is still counted
+    under the family's own name, so a caption never silently drops a tile.
     """
-    if detail == GENERIC:
-        # Merge the family members, keeping the order of first appearance in the table.
-        merged = {}
-        order = []
-        for entry in MMLV_TILE_TYPES:
-            if entry.generic not in merged:
-                merged[entry.generic] = ["", entry.multi_tile]
-                order.append(entry.generic)
-            merged[entry.generic][0] += entry.chars
-            merged[entry.generic][1] = merged[entry.generic][1] or entry.multi_tile
-        groups = [(merged[k][0], k, merged[k][1]) for k in order]
-    else:
-        groups = [(e.chars, e.specific, e.multi_tile) for e in MMLV_TILE_TYPES]
-
+    by_name = {}
+    for ch, names in names_table.items():
+        if ch in char_to_id:
+            by_name[names] = by_name.get(names, "") + ch
     result = []
-    for chars, names, multi_tile in groups:
+    named_ids = set()
+    for names, chars in sorted(by_name.items()):
+        phrase, coords = count_by_char(scene, char_to_id, chars, names, describe_absence=False)
+        if phrase:
+            result.append((phrase, coords))
+        named_ids.update(char_to_id[ch] for ch in chars)
+
+    rest = [i for i in family_ids if i not in named_ids]
+    if rest:
+        singular, plural = family_names
+        phrase = count_caption_phrase(scene, rest, singular, plural, describe_absence=False)
+        if phrase:
+            result.append((phrase, [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row) if t in rest]))
+    if describe_absence and not result:
+        result.append((f" no {family_names[1]}.", []))
+    return result
+
+
+def strip_length_word(length, full_length):
+    """"short", "long" or "full" for a hazard strip of `length` along a scene side of
+    `full_length` tiles."""
+    if length >= full_length:
+        return "full"
+    return "long" if length > SHORT_STRIP_MAX else "short"
+
+
+def grouped_count_phrases(groups, names):
+    """One counting phrase per key of `groups`, a dict of (label prefix, location phrase) ->
+    list of cell sets: " two long lava pools at left." Returns (phrase, coordinates) tuples."""
+    singular, plural = names
+    result = []
+    for (prefix, where), items in groups.items():
+        count = len(items)
+        label = plural if pluralize and count > 1 else singular
+        if prefix:
+            label = f"{prefix} {label}"
+        text = f" {describe_quantity(count) if coarse_counts else count} {label}"
+        text += f" {where}." if where else "."
+        result.append((text, sorted(set().union(*items))))
+    return result
+
+
+def width_groups(items, scene_width, describe_locations):
+    """Group lava pools or spike pits by width word and location, for grouped_count_phrases.
+    One running the full width of the scene takes no location, since "full" already says it
+    is everywhere."""
+    groups = {}
+    for cells in items:
+        cols = [c for _, c in cells]
+        item_w = max(cols) - min(cols) + 1
+        where = None
+        if describe_locations and coarse_locations and item_w < scene_width:
+            where = describe_span(min(cols), max(cols))
+        groups.setdefault((strip_length_word(item_w, scene_width), where), []).append(cells)
+    return groups
+
+
+def describe_lava_pools(scene, id_to_char, char_to_id, describe_locations, describe_absence):
+    """Phrases for the lava pools, one per width and location: " one long lava pool at left."
+    Returns (phrase, coordinates) tuples.
+    """
+    if LAVA_CHAR not in char_to_id:
+        return []
+    pools = find_objects(scene, id_to_char, LAVA_CHAR, set())
+    result = grouped_count_phrases(width_groups(pools, len(scene[0]), describe_locations), LAVA_NAMES)
+    if not result and describe_absence:
+        result.append((f" no {LAVA_NAMES[1]}.", []))
+    return result
+
+
+def describe_spikes(scene, id_to_char, char_to_id, describe_locations, describe_absence):
+    """Phrases for the spikes, by what they are part of (find_spike_groups): " one long spike pit
+    at center. a few floor spikes. two wall spikes." Pits are described like lava pools; the
+    other spikes are counted like enemies, by tile and without a location.
+    Returns (phrase, coordinates) tuples.
+    """
+    if SPIKE_CHAR not in char_to_id:
+        return []
+    by_kind = {kind: [] for kind in SPIKE_NAMES}
+    for kind, cells in find_spike_groups(scene, id_to_char, set()):
+        by_kind[kind].append(cells)
+    result = []
+    for kind, names in SPIKE_NAMES.items():
+        if kind == "pit":
+            groups = width_groups(by_kind[kind], len(scene[0]), describe_locations)
+        else:
+            groups = {(None, None): by_kind[kind]} if by_kind[kind] else {}
+        result += grouped_count_phrases(groups, names)
+    if not result and describe_absence:
+        result.append((" no spikes.", []))
+    return result
+
+
+def describe_tile_type_counts(scene, id_to_char, char_to_id, describe_absence,
+                              describe_locations=False, already_accounted=frozenset()):
+    """Phrases for the MMLV tile types that have no structural description of their own,
+    each named on its own ("one boss door. one key door."). Multi-tile types are counted per
+    placed object by find_objects rather than per tile.
+    """
+    result = []
+    for chars, names, multi_tile in MMLV_TILE_TYPES:
         chars = [ch for ch in chars if ch in char_to_id]
         if not chars:
             continue
         if multi_tile:
-            structures = find_char_structures(scene, id_to_char, chars, already_accounted)
+            structures = find_objects(scene, id_to_char, chars, already_accounted)
             phrases = describe_structure_counts(structures, names, describe_locations=describe_locations)
             if not phrases and describe_absence:
                 phrases = [(" no " + names[1] + ".", set())]
@@ -982,15 +1271,12 @@ def describe_tile_type_counts(scene, id_to_char, char_to_id, detail, describe_ab
 
 
 def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_locations, describe_absence,
-                   data=None, debug=False, return_details=False, detail=GENERIC):
+                   data=None, debug=False, return_details=False):
     """Assigns a caption to a level scene based on its contents.
 
-    `detail` selects how finely tile families are named: GENERIC counts every enemy as an
-    enemy and every door as a door, SPECIFIC names the individual types. Everything
-    structural -- floor, walls, platforms, clusters -- is worded identically either way.
+    Every enemy, power-up, hazard and gimmick is named by its type ("two mets. one large life
+    energy. several spikes. one boss door.") rather than pooled into its family.
     """
-    if detail not in DETAIL_LEVELS:
-        raise ValueError(f"detail must be one of {DETAIL_LEVELS}, got {detail!r}")
     already_accounted = set()
     details = {} if return_details else None
     ladder_ids = [char_to_id[key] for key, value in tile_descriptors.items() if 'climbable' in value]
@@ -999,7 +1285,6 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
     empty_ids = [char_to_id[key] for key, value in tile_descriptors.items() if 'empty' in value] #Used for water ratio calculation
     water_ids = [char_to_id[key] for key, value in tile_descriptors.items() if 'water' in value] #Used for water ratio calculation
     hazard_ids = [char_to_id[key] for key, value in tile_descriptors.items() if 'hazard' in value]
-    moving_plat_ids = [char_to_id[key] for key, value in tile_descriptors.items() if 'moving' in value]
     wall_ids = [char_to_id[key] for key, value in tile_descriptors.items() if (('solid' in value) and ('penetrable' not in value) and ("hazard" not in value))]
     disappearing_ids = [char_to_id["A"]] if "A" in char_to_id else [] #There's nothing unique about the descriptors for disappearing blocks, so we just set it here
     #Ideas:
@@ -1044,50 +1329,40 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
         exit_direction = None
 
 
-    # Count enemies. The generic pass lumps them together; the specific pass names each type,
-    # merging the characters that stand for the same enemy (the octopus battery orientations).
-    if detail == GENERIC:
-        enemy_phrase = count_caption_phrase(scene, enemy_ids, "enemy", "enemies", describe_absence=describe_absence)
-        add_to_caption(enemy_phrase, [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row) if t in enemy_ids])
-    else:
-        by_name = {}
-        for ch, names in ENEMY_NAMES.items():
-            if ch in char_to_id:
-                by_name[names] = by_name.get(names, "") + ch
-        named_ids = set()
-        for names, chars in sorted(by_name.items()):
-            phrase, coords = count_by_char(scene, char_to_id, chars, names, describe_absence=False)
+    # Count enemies, power-ups and hazards, each type under its own name. Spikes and lava are
+    # described by shape below, so they are left out of the hazard counts, and "no hazards"
+    # only applies when there are none of those either.
+    strip_ids = {char_to_id[ch] for ch in (SPIKE_CHAR, LAVA_CHAR) if ch in char_to_id}
+    has_strips = any(t in strip_ids for row in scene for t in row)
+    for family_ids, names_table, family_names, absence in (
+            (enemy_ids, ENEMY_NAMES, ("enemy", "enemies"), describe_absence),
+            (powerup_ids, POWERUP_NAMES, ("powerup", "powerups"), describe_absence),
+            ([i for i in hazard_ids if i not in strip_ids], HAZARD_NAMES, ("hazard", "hazards"),
+             describe_absence and not has_strips)):
+        for phrase, coords in describe_named_counts(scene, char_to_id, family_ids, names_table,
+                                                    family_names, absence):
             add_to_caption(phrase, coords)
-            named_ids.update(char_to_id[ch] for ch in chars)
-        # Any enemy character the name table does not cover is still counted, so the specific
-        # caption never silently drops an enemy.
-        rest = [i for i in enemy_ids if i not in named_ids]
-        present = any(t in enemy_ids for row in scene for t in row)
-        if rest:
-            add_to_caption(count_caption_phrase(scene, rest, "enemy", "enemies", describe_absence=False),
-                           [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row) if t in rest])
-        if describe_absence and not present:
-            add_to_caption(" no enemies.", [])
 
-
-    # Count powerups
-    powerup_phrase = count_caption_phrase(scene, powerup_ids, "powerup", "powerups", describe_absence=describe_absence)
-    add_to_caption(powerup_phrase, [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row) if t in powerup_ids])
-
-    # Count hazards
-    hazard_phrase = count_caption_phrase(scene, hazard_ids, "hazard", "hazards", describe_absence=describe_absence)
-    add_to_caption(hazard_phrase, [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row) if t in hazard_ids])
+    for describe in (describe_spikes, describe_lava_pools):
+        for phrase, coords in describe(scene, id_to_char, char_to_id, describe_locations, describe_absence):
+            add_to_caption(phrase, coords)
 
 
     # Count disappearing blocks
-    disappearing_phrase = count_caption_phrase(scene, disappearing_ids, "disappearing block", "disappearing blocks", describe_absence=describe_absence)
+    disappearing_phrase = count_caption_phrase(scene, disappearing_ids, *DISAPPEARING_BLOCK_NAMES, describe_absence=describe_absence)
     add_to_caption(disappearing_phrase, [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row) if t in disappearing_ids])
 
     # Count the MMLV tile types that the Mega Man captioner has no phrase for at all
     for phrase, coords in describe_tile_type_counts(
-            scene, id_to_char, char_to_id, detail, describe_absence,
+            scene, id_to_char, char_to_id, describe_absence,
             describe_locations=describe_locations):
         add_to_caption(phrase, coords)
+
+    # Key doors are tagged solid, so without this the platform and block passes below would
+    # describe a door a second time, as a platform or a block cluster.
+    door_chars = {ch for ch, value in tile_descriptors.items() if "door" in value}
+    already_accounted.update((r, c) for r, row in enumerate(scene) for c, t in enumerate(row)
+                             if id_to_char[t] in door_chars)
 
     #Count water
     water_phrase = find_water_caption(scene, empty_ids, water_ids, describe_absence)
@@ -1156,29 +1431,25 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
     # Platforms
     # Count moving platforms
     moving_plat_lines = find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor="moving", min_run_length=1, require_above_below_not_solid=True, already_accounted=already_accounted, exclude_rows=[ceiling_row] + floor_rows)
-    if detail == GENERIC:
-        moving_plat_phrase = describe_horizontal_lines(moving_plat_lines, "moving platform", describe_locations, describe_absence=describe_absence)
-        add_to_caption(moving_plat_phrase, [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row) if t in moving_plat_ids])
-    else:
-        # Group the runs by the tile they are built from. A run is named after its leftmost
-        # tile; runs mixing two kinds of moving block are too rare to be worth splitting.
-        by_kind = {}
-        for y, start_x, end_x in moving_plat_lines:
-            kind = id_to_char[scene[y][start_x]]
-            by_kind.setdefault(kind, []).append((y, start_x, end_x))
-        for kind, lines in sorted(by_kind.items()):
-            singular, _plural = MOVING_PLATFORM_NAMES.get(kind, _pair("moving platform"))
-            # describe_horizontal_lines pluralises by appending an s, which is correct for
-            # every name in MOVING_PLATFORM_NAMES.
-            phrase = describe_horizontal_lines(lines, singular, describe_locations, describe_absence=False)
-            add_to_caption(phrase, [(y, x) for y, s, e in lines for x in range(s, e + 1)])
-        if not moving_plat_lines and describe_absence:
-            add_to_caption(" no moving platforms.", [])
+    # Group the runs by the tile they are built from. A run is named after its leftmost
+    # tile; runs mixing two kinds of moving block are too rare to be worth splitting.
+    by_kind = {}
+    for y, start_x, end_x in moving_plat_lines:
+        kind = id_to_char[scene[y][start_x]]
+        by_kind.setdefault(kind, []).append((y, start_x, end_x))
+    for kind, lines in sorted(by_kind.items()):
+        singular, _plural = MOVING_PLATFORM_NAMES.get(kind, _pair("moving platform"))
+        # describe_horizontal_lines pluralises by appending an s, which is correct for
+        # every name in MOVING_PLATFORM_NAMES.
+        phrase = describe_horizontal_lines(lines, singular, describe_locations, describe_absence=False)
+        add_to_caption(phrase, [(y, x) for y, s, e in lines for x in range(s, e + 1)])
+    if not moving_plat_lines and describe_absence:
+        add_to_caption(" no moving platforms.", [])
 
     #Count regular platforms
     platform_lines = find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor="solid", min_run_length=2, require_above_below_not_solid=True, already_accounted=already_accounted, exclude_rows=[ceiling_row] + floor_rows)
     #print("after platform_lines", (10,0) in already_accounted)
-    platform_phrase = describe_horizontal_lines(platform_lines, "platform", describe_locations, describe_absence=describe_absence)
+    platform_phrase = describe_horizontal_lines(platform_lines, PLATFORM_NAMES[0], describe_locations, describe_absence=describe_absence)
     add_to_caption(platform_phrase, [(y, x) for y, start_x, end_x in platform_lines for x in range(start_x, end_x + 1)])
 
 
@@ -1196,7 +1467,7 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
                        if "breakable" in desc and "door" not in desc]
     breakable_structures = find_char_structures(scene, id_to_char, breakable_chars, already_accounted)
     for phrase, coords in describe_tile_structures(
-            breakable_structures, "breakable block", "breakable blocks",
+            breakable_structures, *BREAKABLE_BLOCK_NAMES,
             describe_locations=describe_locations,
             describe_absence=describe_absence):
         add_to_caption(phrase, sorted(coords))
@@ -1219,7 +1490,7 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
         add_to_caption(phrase, coords)
 
     #print(already_accounted)
-    loose_block_phrase = count_caption_phrase(scene, wall_ids, "loose block", "loose blocks", describe_absence=describe_absence, exclude=already_accounted)
+    loose_block_phrase = count_caption_phrase(scene, wall_ids, *LOOSE_BLOCK_NAMES, describe_absence=describe_absence, exclude=already_accounted)
     add_to_caption(loose_block_phrase, [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row) if t in wall_ids and (r, c) not in already_accounted])
 
     return (caption.strip(), details) if return_details else caption.strip()
@@ -1237,11 +1508,6 @@ if __name__ == "__main__":
                         help="Leave the coarse position (\"at left\") off the phrases that carry one, "
                              "such as platforms, block clusters and breakable blocks. Positions are "
                              "included by default.")
-    parser.add_argument("--detail", choices=list(DETAIL_LEVELS) + ["both"], default="both",
-                        help="How finely tile types are named. 'generic' counts every enemy as an enemy and "
-                             "every door as a door; 'specific' names the individual types (sniper joe, boss "
-                             "door, right conveyor). 'both' (the default) writes one caption of each, which "
-                             "only --caption-mode keyed can store; legacy mode keeps the first.")
     parser.add_argument("--caption-mode", choices=["legacy", "keyed"], default="legacy",
                         help="Output schema. 'legacy' (default) writes the single 'caption' field. 'keyed' writes the caption as a "
                              "one-element list under --caption-key, so a scene can carry captions from several sources at once. Both "
@@ -1259,10 +1525,5 @@ if __name__ == "__main__":
         print("Error: One or more input files do not exist.")
         sys.exit(1)
 
-    details = DETAIL_LEVELS if args.detail == "both" else (args.detail,)
-    if args.caption_mode == "legacy" and len(details) > 1:
-        print("Note: legacy caption mode holds one caption, so only the generic one is written. "
-              "Use --caption-mode keyed to keep both.")
-
     generate_captions(dataset_file, tileset_file, output_file, args.describe_locations, args.describe_absence,
-                      caption_mode=args.caption_mode, caption_key=args.caption_key, details=details)
+                      caption_mode=args.caption_mode, caption_key=args.caption_key)
