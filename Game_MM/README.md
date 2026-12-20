@@ -62,11 +62,11 @@ The core training steps that occur in the batch file are the training of the tex
 Masked language modeling is used to train the text embedding model. 
 The following command line will train a text embedding model based on the Mega Man data created before:
 ```
-python train_mlm.py --epochs 300 --save_checkpoints --json Game_MM/DATA/MM-Simple_LevelsAndCaptions-regular-train.json --val_json Game_MM/DATA/MM-Simple_LevelsAndCaptions-regular-validate.json --test_json Game_MM/DATA/MM-Simple_LevelsAndCaptions-regular-test.json --pkl Game_MM/DATA/MM-Simple_Tokenizer-regular.pkl --output_dir MM-Simple-MM-Simple-MLM-regular0 --seed 0
+python train_mlm.py --epochs 300 --save_checkpoints --json Game_MM/DATA/MM-Simple_LevelsAndCaptions-regular-train.json --val_json Game_MM/DATA/MM-Simple_LevelsAndCaptions-regular-validate.json --test_json Game_MM/DATA/MM-Simple_LevelsAndCaptions-regular-test.json --pkl Game_MM/DATA/MM-Simple_Tokenizer-regular.pkl --output_dir MM-Simple-MM-Simple-MLM-regular-seed0 --seed 0
 ```
 After training the text embedding model, you can train a diffusion model conditioned on text embeddings from the descriptive captions:
 ```
-python train_diffusion.py --save_image_epochs 20 --text_conditional --output_dir MM-Simple-MM-Simple-conditional-regular0 --num_epochs 500 --json Game_MM/DATA/MM-Simple_LevelsAndCaptions-regular-train.json --val_json Game_MM/DATA/MM-Simple_LevelsAndCaptions-regular-validate.json --pkl Game_MM/DATA/MM-Simple_Tokenizer-regular.pkl --mlm_model_dir MM-Simple-MM-Simple-MLM-regular0 --plot_validation_caption_score --seed 0
+python train_diffusion.py --save_image_epochs 20 --text_conditional --output_dir MM-Simple-MM-Simple-conditional-regular-seed0 --num_epochs 500 --json Game_MM/DATA/MM-Simple_LevelsAndCaptions-regular-train.json --val_json Game_MM/DATA/MM-Simple_LevelsAndCaptions-regular-validate.json --pkl Game_MM/DATA/MM-Simple_Tokenizer-regular.pkl --mlm_model_dir MM-Simple-MM-Simple-MLM-regular-seed0 --plot_validation_caption_score --seed 0
 ```
 You can also train a Mega Man model using a pre-trained text encoder instead of training your own MLM transformer.
 Here is the easy way to launch the training and evaluation with a batch file:
@@ -81,23 +81,23 @@ You can also use the `train_diffusion.py` script directly to train a model howev
 These options are similar to what you can do with Mario levels.
 To generate unconditional levels (not based on text embeddings), use this batch file:
 ```
-batch\run_diffusion_multi.bat MM-Simple-MM-Simple-conditional-regular0 regular MM-Simple
+batch\run_diffusion_multi.bat MM-Simple-MM-Simple-conditional-regular-seed0 regular MM-Simple
 ```
 This creates both small and long level samples. Creating small unconditional level scenes can be done with this command:
 ```
-python run_diffusion.py --model_path MM-Simple-MM-Simple-conditional-regular0 --num_samples 100 --save_as_json --output_dir MM-Simple-MM-Simple-conditional-regular0-unconditional-samples --game MM-Simple
+python run_diffusion.py --model_path MM-Simple-MM-Simple-conditional-regular-seed0 --num_samples 100 --save_as_json --output_dir MM-Simple-MM-Simple-conditional-regular-seed0-unconditional-samples --game MM-Simple
 ```
 Captions will be automatically assigned to the levels, and you can browse that data with this command:
 ```
-python ascii_data_browser.py MM-Simple-MM-Simple-conditional-regular0-unconditional-samples\all_levels.json MM-Simple
+python ascii_data_browser.py MM-Simple-MM-Simple-conditional-regular-seed0-unconditional-samples\all_levels.json MM-Simple
 ```
 But to actually provide captions to guide the level generation, use this command
 ```
-python text_to_level_diffusion.py --model_path MM-Simple-MM-Simple-conditional-regular0 --game MM-Simple
+python text_to_level_diffusion.py --model_path MM-Simple-MM-Simple-conditional-regular-seed0 --game MM-Simple
 ```
 Similarly, the GUI used with Mario can also be used with Mega Man, like so:
 ```
-python interactive_tile_level_generator.py --model_path MM-Simple-MM-Simple-conditional-regular0 --load_data Game_MM/DATA/MM-Simple_LevelsAndCaptions-regular.json --game MM-Simple
+python interactive_tile_level_generator.py --model_path MM-Simple-MM-Simple-conditional-regular-seed0 --load_data Game_MM/DATA/MM-Simple_LevelsAndCaptions-regular.json --game MM-Simple
 ```
 However, there are some new options here that are specific to Mega Man. If you add several generated level scenes
 to a constructed level, you can then click the button to Build a Mega Man level, which will bring up a 2D grid
@@ -110,7 +110,7 @@ in [Mega Man Maker](https://megamanmaker.com/) if you have it installed.
 
 You can also interactively evolve level scenes in the latent space of the conditional model:
 ```
-python evolve_interactive_conditional_diffusion.py --model_path MM-Simple-MM-Simple-conditional-regular0 --game MM-Simple
+python evolve_interactive_conditional_diffusion.py --model_path MM-Simple-MM-Simple-conditional-regular-seed0 --game MM-Simple
 ```
 
 ## Train unconditional diffusion models
@@ -125,19 +125,19 @@ train-diffusion.bat 0 MM-Simple none MM-Simple
 
 Just like with the text conditional model, you can get level samples from the batch file or a seperate command.
 ```
-batch\run_diffusion_multi.bat MM-Simple-MM-Simple-unconditional0 regular MM-Simple
+batch\run_diffusion_multi.bat MM-Simple-MM-Simple-unconditional-seed0 regular MM-Simple
 ```
 As before, to get more control, you can simply run this from the command line
 ```
-python run_diffusion.py --model_path MM-Simple-MM-Simple-unconditional0 --num_samples 100 --save_as_json --output_dir MM-Simple-MM-Simple-unconditional0-unconditional-samples --game MM-Simple
+python run_diffusion.py --model_path MM-Simple-MM-Simple-unconditional-seed0 --num_samples 100 --save_as_json --output_dir MM-Simple-MM-Simple-unconditional-seed0-unconditional-samples --game MM-Simple
 ```
 View the saved levels in the data browser
 ```
-python ascii_data_browser.py MM-Simple-MM-Simple-unconditional0-unconditional-samples\all_levels.json MM-Simple
+python ascii_data_browser.py MM-Simple-MM-Simple-unconditional-seed0-unconditional-samples\all_levels.json MM-Simple
 ```
 Interactively evolve level scenes in the latent space of the unconditional model:
 ```
-python evolve_interactive_unconditional_diffusion.py --model_path MM-Simple-MM-Simple-unconditional0 --game MM-Simple
+python evolve_interactive_unconditional_diffusion.py --model_path MM-Simple-MM-Simple-unconditional-seed0 --game MM-Simple
 ```
 Note that the Mega Man Level editor can also be invoked from the interactive evolution interface.
 
@@ -196,11 +196,11 @@ python split_data.py --json_file Game_MM\DATA\MM-Full_LevelsAndCaptions-llm.json
 ```
 Once these datasets are made, you can train diffusion models with them. Note that training an MLM text embedding model would not make sense for these datasets. A pre-trained text encoder capable of handling arbitrary sentences should be used. This example uses CLIP, assuming that the training samples have been assigned captions from both `gemma4:12b` and `qwen3.5:9b`:
 ```
-python train_diffusion.py --save_image_epochs 20 --text_conditional --output_dir MM-Full-MM-Full-conditional-llm0 --num_epochs 500 --json Game_MM/DATA/MM-Full_LevelsAndCaptions-llm-train.json --val_json Game_MM/DATA/MM-Full_LevelsAndCaptions-llm-validate.json --plot_validation_caption_score --seed 0 --game MM-Full --pretrained_language_model "sentence-transformers/clip-ViT-L-14" --caption_source_keys gemma4:12b_captions qwen3.5:9b_captions
+python train_diffusion.py --save_image_epochs 20 --text_conditional --output_dir MM-Full-MM-Full-conditional-CLIP-single-llm-captions5-seed0 --num_epochs 500 --json Game_MM/DATA/MM-Full_LevelsAndCaptions-llm-train.json --val_json Game_MM/DATA/MM-Full_LevelsAndCaptions-llm-validate.json --plot_validation_caption_score --seed 0 --game MM-Full --pretrained_language_model "sentence-transformers/clip-ViT-L-14" --captions_per_key 5 --caption_source_keys gemma4:12b_captions qwen3.5:9b_captions
 ```
 However, this can also be accomplished using the `train-diffusion.bat` batch file:
 ```
-train-diffusion.bat 0 MM-Full llm MM-Full CLIP single none 0 500 gemma4:12b_captions qwen3.5:9b_captions
+train-diffusion.bat 0 MM-Full llm MM-Full CLIP single none 0 500 5 yes yes gemma4:12b_captions qwen3.5:9b_captions
 ```
 This command also runs the script for evaluating caption adherence, though regular caption adherence score doesn't really make sense in the context of LLM-generated captions, so other metrics produced by this analysis should be focused on instead. Specifically, the code uses the pretrained VLM CLIP to assess the results in two ways. The image-CLIP score is the result of taking a real game scene that has an LLM-generated caption, and comparing it to a scene generated with the diffusion model using that same caption. Specifically, the images that result from rendering the game scenes are embedded into vectors using CLIP, and the two vectors are compared in terms of cosine similarity, so that higher values closer to 1.0 indicate a high degree of similarity. We also use a text-CLIP score that is the result of embedding the caption text as a vector, and comparing that vector to the embedding vector of the model-generated image, also using cosine similarity. Approaches like this are fairly standard in analyzing AI-generated images, but need to be used with caution in this domain, as CLIP was primarily trained on real-world images rather than video game level scenes. The quality of the captions themselves is also important to take into consideration.
 

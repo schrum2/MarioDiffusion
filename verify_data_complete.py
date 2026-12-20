@@ -319,7 +319,7 @@ def find_numbered_directories() -> List[Tuple[str, int, str]]:
         contains_fdm = "fdm" in item
         #contains_unconditional_number = re.search(r"unconditional\d+-.*samples", item)
         #contains_wgan_number_samples = re.search(r"wgan\d+-samples", item)
-        contains_unconditional_number = re.search(r"unconditional\d+$", item)
+        contains_unconditional_number = re.search(r"unconditional(?:-seed)?\d+$", item)
         contains_wgan_number_samples = re.search(r"wgan\d+$", item)
 
         if not (MarioGPT or is_conditional_with_number or contains_fdm or contains_unconditional_number or contains_wgan_number_samples):

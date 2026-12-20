@@ -4,6 +4,7 @@ import matplotlib.pyplot as plt
 import argparse
 from collections import defaultdict
 from verify_data_complete import find_numbered_directories
+from util.naming_conventions import normalize_model_group
 
 # Which modes are valid for which model types
 VALID_MODES_BY_TYPE = {
@@ -46,7 +47,7 @@ def extract_prefix(name):
         return "Mar1and2-wgan"
     elif "MarioGPT_metrics" in name:
         return "MarioGPT_metrics"
-    return name.rstrip("0123456789").rstrip("-_")
+    return normalize_model_group(name.rstrip("0123456789").rstrip("-_"))
 
 # TODO: Add a commandline flag that when set, will indicate that we want to compute metrics with all 7687 real samples. That should reflect here
 # Instead of returning evaluation_metrics.json, return evaluation_metrics_full.json
