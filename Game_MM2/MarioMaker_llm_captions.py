@@ -30,6 +30,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 import util.common_settings as common_settings
+from captions.util import sorted_tile_chars
 
 # Reprompt budget for wrong caption counts. Kept large and separate from --max-reprompts
 # (empty/non-English responses) since a lazy model usually complies on a later try.
@@ -418,9 +419,7 @@ def build_prompt_log_text(num_captions, dict_string, metadata, grid_label, ascii
 def build_id_to_char(tileset_path):
     with open(tileset_path, "r", encoding="utf-8") as f:
         data = json.load(f)
-    tile_chars = sorted(data["tiles"].keys(), key=lambda c: ord(c[0]))
-    if "_" not in tile_chars:
-        tile_chars.append("_")
+    tile_chars = sorted_tile_chars(data, extra_tile="_", key=lambda c: ord(c[0]))
     return {idx: char for idx, char in enumerate(tile_chars)}
 
 

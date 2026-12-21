@@ -178,6 +178,14 @@ def analyze_ceiling(scene, id_to_char, tile_descriptors, describe_absence, ceili
     else:
         return ""  # Not enough solid tiles for a ceiling
 
+def sorted_tile_chars(tileset, extra_tile=None, key=None):
+    """Return sorted tile characters, optionally appending a padding character."""
+    chars = sorted(tileset["tiles"], key=key)
+    if extra_tile is not None and extra_tile not in chars:
+        chars.append(extra_tile)
+    return chars
+
+
 def extract_tileset(tileset_path):
     # Load tileset
     with open(tileset_path, "r") as f:
@@ -195,7 +203,7 @@ def extract_tileset(tileset_path):
             id_to_char = {idx: char for char, idx in char_to_id.items()}
             tile_chars = list(char_to_id.keys())
         else:
-            tile_chars = sorted(tileset['tiles'].keys()) 
+            tile_chars = sorted_tile_chars(tileset)
             id_to_char = {idx: char for idx, char in enumerate(tile_chars)}
             char_to_id = {char: idx for idx, char in enumerate(tile_chars)}
 
