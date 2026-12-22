@@ -106,3 +106,59 @@ train-diffusion.bat 0 MM2 llm MM2 CLIP single none 0 500 5 yes yes gemma4:12b_ca
 ```
 The dataset gets even more interesting when you add captions generated from commercial LLMs. However, using
 a commercial LLM means you have to provide the appropriate API key first.
+
+## Compare caption embeddings
+
+After generating (or merging) the LLM-captioned dataset above, compare one LLM's
+captions for each scene from the repository root. This does not require training
+a diffusion model or splitting the dataset. For example:
+
+```
+python MM2_Files/evaluate_caption_embedding_similarity.py --input Game_MM2/DATA/MM2_LevelsAndCaptions-llm.json --caption_key qwen3.5:9b_captions --encoder sentence-transformers/clip-vit-b-32 --encoder t5-base --encoder sentence-transformers/all-MiniLM-L6-v2 --per_scene --output Game_MM2/DATA/qwen-caption-similarity.json
+```
+
+The first run downloads the selected pretrained encoders. Omit `--encoder` for
+MiniLM only, use `--device cpu` to force CPU, and use `--limit 100` for a quick
+check. Repeat the command with a different `--caption_key` and output file to
+compare another LLM, preferably on the same scenes. The key is normally
+`<model>_captions`, or the value supplied with `--caption-key` when generating
+captions. For legacy `caption`, `caption1`, ... fields, omit `--caption_key`.
+By default a scene must have exactly five nonempty captions; incomplete or
+malformed sets are skipped. If the dataset was generated with a different
+`--num_captions`, pass that number as `--expected_captions` (at least two).
+Check `scene_count` and `skipped_count`; with `--limit`, the latter counts only
+entries examined before the limit was reached.
+
+By default the script splits each caption on periods, embeds each nonempty phrase
+using the shared diffusion text encoder, averages its normalized phrase vectors
+and normalizes the result. This is a single-vector summary of the phrase
+embeddings used by `--split_pretrained_sentences`, not the sequence used for
+training. Use `--whole_captions` to embed each complete caption instead. In
+either mode a caption remains one caption even if it has multiple sentences.
+Use the same mode and encoder when comparing results.
+
+Open the output JSON to inspect each encoder's `average_pairwise_cosine_similarity`
+(the mean of the per-scene means), `average_scene_standard_deviation`, and
+`standard_deviation_of_scene_averages`. Standard deviations are population
+standard deviations. With `--per_scene`, each scene has numbered, separately
+stored captions, all ten `pair_similarities` for five captions (e.g. `1-2`),
+their `average`, and `standard_deviation`. These are cosine similarities, not
+distances: higher means more similar, but neither high nor low alone establishes
+caption quality or accuracy. The option makes the output large for full datasets.
+
+To see a scene alongside its captions, open the original dataset in the browser:
+
+```
+python ascii_data_browser.py Game_MM2/DATA/MM2_LevelsAndCaptions-llm.json MM2
+```
+
+Use the browser's **Jump to** field with the JSON result's zero-based
+`scene_index` plus one, then select the model's caption attribute and use
+**Next** to page through its captions. `scene_index` refers to the original input
+even when earlier scenes were skipped.
+
+Optionally add `--baseline` for sampled cross-scene similarity and phrase
+reordering reference scores. They are not guaranteed bounds: cross-scene captions
+can be similar, and with default phrase averaging reordering gives the same
+vector. The reordering reference excludes single-phrase first captions; either
+reference can be `null` when it cannot be computed.

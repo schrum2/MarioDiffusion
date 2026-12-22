@@ -40,29 +40,32 @@ T5 = "t5-base"
 FLOOR_PAIRS = 20000
 
 
-def read_caption_sets(path, caption_key, limit=None):
-    """The caption list for each scene, plus how many scenes were unusable."""
+def read_caption_sets(path, caption_key, limit=None, expected_captions=5):
+    """Caption lists and their original indices, plus the number skipped."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if isinstance(data, dict):
         data = data.get("entries", [])
 
-    sets, skipped = [], 0
-    for entry in data:
+    sets, indices, skipped = [], [], 0
+    for index, entry in enumerate(data):
         if caption_key:
             captions = entry.get(caption_key)
         else:
             # The legacy writer spreads one LLM's captions over caption1..N.
-            captions = [entry[key] for key in ["caption", "caption1", "caption2",
-                                               "caption3", "caption4"] if key in entry]
-        captions = [c.strip() for c in captions or [] if isinstance(c, str) and c.strip()]
-        # Nothing to compare with fewer than two
-        if len(captions) < 2:
+            keys = sorted((key for key in entry
+                           if key.startswith("caption") and key[7:].isdigit()),
+                          key=lambda key: int(key[7:]))
+            captions = ([entry["caption"]] if "caption" in entry else []) + [
+                entry[key] for key in keys]
+        if (not isinstance(captions, list) or len(captions) != expected_captions
+                or any(not isinstance(c, str) or not c.strip() for c in captions)):
             skipped += 1
             continue
-        sets.append(captions)
+        sets.append([c.strip() for c in captions])
+        indices.append(index)
         if limit and len(sets) >= limit:
             break
-    return sets, skipped
+    return sets, indices, skipped
 
 
 def split_phrases(caption):
@@ -92,10 +95,10 @@ def pair_sims(captions, vectors):
             for a, b in itertools.combinations(captions, 2)]
 
 
-def summarize(caption_sets, vectors, per_scene=False):
+def summarize(caption_sets, vectors, per_scene=False, scene_indices=None):
     """How alike one scene's captions are, and whether that holds across scenes."""
     means, stds, scenes = [], [], []
-    for captions in caption_sets:
+    for index, captions in enumerate(caption_sets):
         sims = pair_sims(captions, vectors)
         means.append(statistics.fmean(sims))
         # pstdev, since these pairs are the whole set for the scene and not a
@@ -106,6 +109,7 @@ def summarize(caption_sets, vectors, per_scene=False):
             labels = [f"{a}-{b}" for a, b in
                       itertools.combinations(range(1, len(captions) + 1), 2)]
             scenes.append({
+                "scene_index": scene_indices[index] if scene_indices is not None else index,
                 "captions": {str(n): c for n, c in enumerate(captions, 1)},
                 "pair_similarities": dict(zip(labels, sims)),
                 "average": means[-1],
@@ -164,7 +168,7 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="Cosine similarity between an LLM's captions for the same scene.")
     parser.add_argument("--input", required=True,
-                        help="JSON dataset from MarioMaker_llm_captions.py.")
+                        help="JSON dataset from llm_ascii_to_caption.py or MarioMaker_llm_captions.py.")
     parser.add_argument("--caption_key", default=None,
                         help="Entry key holding the caption list, e.g. "
                              "'gemma3:12b_captions'. Omit for the legacy "
@@ -175,11 +179,13 @@ def parse_args(argv=None):
     parser.add_argument("--output", default=None,
                         help="Where to write the summary. Prints it otherwise.")
     parser.add_argument("--limit", type=int, default=None, help="Only use this many scenes.")
+    parser.add_argument("--expected_captions", type=int, default=5,
+                        help="Number of captions required per scene. Default: 5.")
     parser.add_argument("--batch_size", type=int, default=256,
                         help="Captions per forward pass. Default: 256.")
     parser.add_argument("--baseline", action="store_true",
                         help="Also score unrelated captions and reorderings of one "
-                             "caption, which bracket the number above.")
+                             "caption, as reference scores.")
     parser.add_argument("--per_scene", action="store_true",
                         help="Also write every scene's captions, pair similarities, "
                              "average and standard deviation. Unsafe on a large, full dataset.")
@@ -189,20 +195,29 @@ def parse_args(argv=None):
                              "--split_pretrained_sentences training does, and averaged "
                              "into one vector per caption.")
     parser.add_argument("--device", default=None, help="Torch device. Default: cuda if present.")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.expected_captions < 2:
+        parser.error("--expected_captions must be at least 2")
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit must be positive")
+    if args.batch_size < 1:
+        parser.error("--batch_size must be positive")
+    return args
 
 
 def main(argv=None):
     args = parse_args(argv)
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
 
-    caption_sets, skipped = read_caption_sets(args.input, args.caption_key, args.limit)
+    caption_sets, indices, skipped = read_caption_sets(
+        args.input, args.caption_key, args.limit, args.expected_captions)
     if not caption_sets:
-        sys.exit(f"ERROR: no usable captions in {args.input} "
+        sys.exit(f"ERROR: no scenes with {args.expected_captions} usable captions in {args.input} "
                  f"(looked for {args.caption_key or 'caption/caption1..N'})")
 
     summary = {"input": str(args.input), "caption_key": args.caption_key,
                "device": device, "split_sentences": args.split_sentences,
+               "expected_captions": args.expected_captions,
                "scene_count": len(caption_sets),
                "skipped_count": skipped, "encoders": {}}
 
@@ -213,7 +228,7 @@ def main(argv=None):
         model.eval()
         vectors = embed([c for captions in caption_sets for c in captions],
                         tokenizer, model, args.batch_size, device, args.split_sentences)
-        score = summarize(caption_sets, vectors, args.per_scene)
+        score = summarize(caption_sets, vectors, args.per_scene, indices)
         if args.baseline:
             score["floor_unrelated_scenes"] = floor_score(caption_sets, vectors)
             score["ceiling_reordered_phrases"] = ceiling_score(
