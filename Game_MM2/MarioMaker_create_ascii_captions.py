@@ -8,6 +8,8 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
+from captions.util import sorted_tile_chars
+
 # Tags used to describe tile properties rather than identity; everything in a
 # tile's tag list other than these is treated as part of its name.
 PROPERTY_TAGS = {
@@ -168,9 +170,7 @@ def liquid_phrase(item):
 def build_id_to_char(tileset_path):
     with open(tileset_path, "r", encoding="utf-8") as f:
         data = json.load(f)
-    tile_chars = sorted(data["tiles"].keys())
-    if "_" not in tile_chars:
-        tile_chars.append("_")
+    tile_chars = sorted_tile_chars(data, extra_tile="_")
     return {idx: char for idx, char in enumerate(tile_chars)}
 
 

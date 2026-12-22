@@ -25,6 +25,8 @@ import re
 import random
 from pathlib import Path
 
+from captions.util import sorted_tile_chars
+
 from . import paths
 from .ascii import _connected_components
 
@@ -45,7 +47,7 @@ def load_tileset(path):
         sys.exit(f"ERROR: Tileset file not found at {path}")
     with open(path, encoding="utf-8") as f:
         data = json.load(f)
-    chars = sorted(data["tiles"].keys())
+    chars = sorted_tile_chars(data)
     # Determine the extra/padding tile for unknown source characters.
     # If "_" is already a real tile in this tileset (e.g., extended_tiles.json
     # defines it as semisolid platform), use a null-byte sentinel instead so

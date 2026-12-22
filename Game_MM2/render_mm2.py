@@ -3,6 +3,7 @@ import re
 import json
 from PIL import Image
 import util.common_settings as common_settings
+from captions.util import sorted_tile_chars
 
 # ---------------------------------------------------------------------------
 # Mario Maker 2 tiles
@@ -322,8 +323,8 @@ def _mm2_tile_from_sheet(cell, gamestyle, dim, sky, theme=0):
 def _mm2_glyph_objids():
     """Return (chars, char_to_objid) for the MM2 tileset.
 
-    `chars` is the glyph order extract_tileset() uses (sorted glyphs + the '_'
-    padding tile), so index i is model tile id i. `char_to_objid` maps each glyph
+    `chars` is the sorted glyph order plus the '_' padding tile, so index i is
+    model tile id i. `char_to_objid` maps each glyph
     to its MM2 object id (or None for sky/ground/unresolved), via OBJ_META (first
     name listed for a glyph wins, as in mm2pipeline_data.tiles.build_char_to_name) ->
     NAME_TO_ID. Shared by mm2_tiles() and the block-stamping renderer so they
@@ -334,10 +335,8 @@ def _mm2_glyph_objids():
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     tileset_path = os.path.join(repo_root, common_settings.MM2_TILESET)
     with open(tileset_path, "r", encoding="utf-8") as f:
-        tiles = json.load(f)["tiles"]
-    chars = sorted(tiles.keys())
-    if "_" not in chars:
-        chars = chars + ["_"]
+        tileset = json.load(f)
+    chars = sorted_tile_chars(tileset, extra_tile="_")
 
     from mm2pipeline_data.tiles import OBJ_META, NAME_TO_ID
     char_to_name = {}
