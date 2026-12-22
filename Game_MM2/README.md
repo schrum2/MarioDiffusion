@@ -122,12 +122,18 @@ MiniLM only, use `--device cpu` to force CPU, and use `--limit 100` for a quick
 check. Repeat the command with a different `--caption_key` and output file to
 compare another LLM, preferably on the same scenes. The key is normally
 `<model>_captions`, or the value supplied with `--caption-key` when generating
-captions. For legacy `caption`, `caption1`, ... fields, omit `--caption_key`.
+captions. 
 By default a scene must have exactly five nonempty captions; incomplete or
 malformed sets are skipped. If the dataset was generated with a different
 `--num_captions`, pass that number as `--expected_captions` (at least two).
 Check `scene_count` and `skipped_count`; with `--limit`, the latter counts only
 entries examined before the limit was reached.
+
+```
+- JACOB: This next paragraph bothers me. I think `--whole_captions` should be the 
+- default, but will need to think on it. Separating based on periods for the LLM 
+- generated captions does not seem to make sense.
+```
 
 By default the script splits each caption on periods, embeds each nonempty phrase
 using the shared diffusion text encoder, averages its normalized phrase vectors
@@ -146,6 +152,14 @@ their `average`, and `standard_deviation`. These are cosine similarities, not
 distances: higher means more similar, but neither high nor low alone establishes
 caption quality or accuracy. The option makes the output large for full datasets.
 
+```
+- JACOB: Probably don't need to talk about the ASCII data browser here, but I
+- kind of want a separate browser to look at the caption comparison results.
+- Either that, and/or a way to easliy look at a summary of the results. 
+- Obviously, if we create captions with both Gemma and Qwen (and others)
+- we want some summary stats that compare the LLM models.
+```
+
 To see a scene alongside its captions, open the original dataset in the browser:
 
 ```
@@ -156,6 +170,10 @@ Use the browser's **Jump to** field with the JSON result's zero-based
 `scene_index` plus one, then select the model's caption attribute and use
 **Next** to page through its captions. `scene_index` refers to the original input
 even when earlier scenes were skipped.
+
+```
+- JACOB: Not sure what this next paragraph is talking about.
+```
 
 Optionally add `--baseline` for sampled cross-scene similarity and phrase
 reordering reference scores. They are not guaranteed bounds: cross-scene captions
