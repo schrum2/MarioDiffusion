@@ -129,7 +129,7 @@ malformed sets are skipped. If the dataset was generated with a different
 Check `scene_count` and `skipped_count`; with `--limit`, the latter counts only
 entries examined before the limit was reached.
 
-```
+```diff
 - JACOB: This next paragraph bothers me. I think `--whole_captions` should be the 
 - default, but will need to think on it. Separating based on periods for the LLM 
 - generated captions does not seem to make sense.
@@ -152,7 +152,7 @@ their `average`, and `standard_deviation`. These are cosine similarities, not
 distances: higher means more similar, but neither high nor low alone establishes
 caption quality or accuracy. The option makes the output large for full datasets.
 
-```
+```diff
 - JACOB: Probably don't need to talk about the ASCII data browser here, but I
 - kind of want a separate browser to look at the caption comparison results.
 - Either that, and/or a way to easliy look at a summary of the results. 
@@ -171,7 +171,7 @@ Use the browser's **Jump to** field with the JSON result's zero-based
 **Next** to page through its captions. `scene_index` refers to the original input
 even when earlier scenes were skipped.
 
-```
+```diff
 - JACOB: Not sure what this next paragraph is talking about.
 ```
 
