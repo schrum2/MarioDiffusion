@@ -50,6 +50,19 @@ This is not required, but will give you insight into the data.
 
 ## Complete training and evaluation sequence
 
+For deterministic captions, the batch file selects `checkpoint-best` by validation
+caption adherence. Direct conditional `train_diffusion.py` runs with a validation set and
+the ordinary `caption` field do the same; use `--best_model_criterion val_loss` to select
+by loss instead. Early stopping, if enabled, uses the selected criterion. With validation,
+loss and both conditional CLIP scores are plotted, while caption adherence is plotted
+only when it is the selected criterion. Without validation, these scores and best-model
+selection are unavailable; the final model uses the last weights. Early stopping and the
+plateau learning-rate scheduler require validation.
+
+When a best checkpoint is selected, the output directory loads it by default. `best_model_info.json` records its
+zero-based epoch, criterion, and validation metrics at that epoch. Use `checkpoint-last`
+inside the output directory as `--model_path` to load the last completed model instead.
+
 To train a text conditional diffusion model for Lode Runner, you should go to the batch directory first:
 ```
 cd batch

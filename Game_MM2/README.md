@@ -61,6 +61,31 @@ train-diffusion.bat 0 MM2 regular MM2 MLM
 
 ## LLM-Generated Captions
 
+### Checkpoint selection and performance
+
+Choose the batch file's caption type to match the training data: `regular` uses
+deterministic caption adherence on the validation set to select the best model; `llm`
+uses validation loss instead. LLM captions are stored under source keys, which must be
+specified for training and postprocessing. LLM postprocessing skips rule-based caption
+adherence. CLIP scores are tracked separately and do not select the checkpoint.
+
+For direct `train_diffusion.py` runs, explicitly use `--best_model_criterion caption_score`
+for deterministic captions or `--best_model_criterion val_loss` for LLM captions. With
+no explicit criterion, conditional runs with validation and no `--caption_source_keys`
+default to caption adherence; keyed-source and unconditional runs default to loss.
+Caption scoring is automatically enabled for `caption_score`. Early stopping, if enabled,
+uses the chosen criterion. Do not enable `--plot_validation_caption_score` for LLM text;
+when validation data is provided, conditional training tracks and plots text-image and
+scene-image CLIP similarity, and validation loss is plotted at every validation check.
+Without validation, these scores and best-model selection are unavailable; the final
+model uses the last weights. Early stopping and the plateau scheduler require validation.
+
+When a best checkpoint is selected, the output directory loads it by default. `best_model_info.json` records
+its zero-based epoch, criterion, and metrics at that epoch. Use `checkpoint-last` inside
+the output directory as `--model_path` to load the last completed model instead. On
+resuming an older run without compatible selection metadata, best tracking restarts at
+the next validation.
+
 Though models can be trained with the deterministic captions, we can also make more complex captions with the aide of LLMs.
 The process of assigning captions to scenes using LLMs is similar to what is possible with Mega Man Maker scenes,
 as described [HERE](../Game_MMLV/README.md). Here is how you would assign captions to Mario Maker 2 scenes

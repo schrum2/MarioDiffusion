@@ -35,6 +35,7 @@ from create_ascii_captions import assign_caption
 import astar.astar_traversability_check
 from util.energy_tracking import track_energy
 from util import run_report
+from util.training_metrics import configure_validation_metrics, metric_improved
 
 
 # REVISION CANDIDATE: mse_loss, reconstruction_loss, and combined_loss are self-contained
@@ -170,7 +171,8 @@ def parse_args():
     
     # Output args
     parser.add_argument("--output_dir", type=str, default="level-diffusion-output", help="Output directory")
-    parser.add_argument("--best_model_criterion",type=str,default="val_loss",choices=["val_loss", "caption_score"],help="Criterion to determine the best model: 'val_loss' for lowest validation loss, 'caption_score' for highest caption score")
+    parser.add_argument("--best_model_criterion", type=str, default=None, choices=["val_loss", "caption_score"],
+                        help="Best checkpoint and early-stopping criterion. By default, conditional training with a validation set and no caption_source_keys uses caption_score; other runs use val_loss. Set explicitly for your caption type.")
     
     # Diffusion scheduler args
     parser.add_argument("--num_train_timesteps", type=int, default=1000, help="Number of diffusion timesteps")
@@ -188,8 +190,8 @@ def parse_args():
     # For caption score calculation
     parser.add_argument("--tileset", default=None, help="Descriptions of individual tile types. If omitted, defaults to the per-game value below.")
     parser.add_argument("--describe_absence", action="store_true", default=False, help="Indicate when there are no occurrences of an item or structure")
-    parser.add_argument("--plot_validation_caption_score", action="store_true", default=False, help="Whether validation caption score should be plotted")
-    parser.add_argument("--plot_clip_score", action="store_true", default=False, help="Whether validation CLIP scores should be plotted")
+    parser.add_argument("--plot_validation_caption_score", action="store_true", default=False, help="Plot rule-based caption adherence (requires caption_score criterion and no caption_source_keys); enabled automatically for caption_score")
+    parser.add_argument("--plot_clip_score", action="store_true", default=False, help="Plot validation CLIP scores (automatically enabled for conditional training with validation data)")
 
     # Dataset augmentation / checkpointed dataset saving
     parser.add_argument("--auto_augment", action="store_true", help="Enable dataset growth from generated captions after reaching a target caption score")
@@ -205,7 +207,7 @@ def parse_args():
     # CLIP-based alignment scoring. Complements the deterministic
     # caption-adherence score above and, unlike it, works for free-form LLM captions since it
     # doesn't rely on parsing the caption back into structured claims.
-    parser.add_argument("--no_clip_score", action="store_false", dest="use_clip_score", help="Disable CLIP scoring (enabled by default).")
+    parser.add_argument("--no_clip_score", action="store_false", dest="use_clip_score", help="Disable CLIP scoring (not permitted for conditional training with validation data).")
     parser.add_argument("--clip_model_name", type=str, default="openai/clip-vit-base-patch32", help="Hugging Face CLIP model to use when --use_clip_score is set.")
 
     # For block2vec embedding model
@@ -378,6 +380,25 @@ def main():
         config = gen_train_help.load_config_from_json(args.config)
         args = gen_train_help.update_args_from_config(args, config)
         print("Training will use parameters from the config file.")
+
+    # Resolve after loading the config so CLI and JSON overrides have identical behavior.
+    # The ordinary "caption" field contains deterministic captions; keyed sources can
+    # contain LLM captions and cannot be evaluated with the rule-based caption matcher.
+    # When validation data is available, always track loss and both conditional CLIP scores.
+    (args.best_model_criterion, args.plot_validation_caption_score,
+     args.plot_clip_score) = configure_validation_metrics(
+        args.best_model_criterion, args.text_conditional, args.caption_source_keys,
+        args.val_json, args.plot_validation_caption_score, args.use_clip_score)
+    if args.auto_augment and args.best_model_criterion != "caption_score":
+        raise ValueError("--auto_augment requires --best_model_criterion caption_score")
+    if not args.val_json and args.use_early_stopping:
+        raise ValueError("--use_early_stopping requires --val_json")
+    if not args.val_json and args.lr_scheduler_type == "plateau":
+        raise ValueError("--lr_scheduler_type plateau requires --val_json")
+    if args.val_json:
+        print(f"Best checkpoint and early stopping criterion: {args.best_model_criterion}")
+    else:
+        print("No validation dataset: validation metrics and best checkpoint selection are disabled; the final model uses the last weights.")
 
     # Check if output directory already exists
     if os.path.exists(args.output_dir):
@@ -805,13 +826,6 @@ def main():
                                             left_key='scene_clip_score', right_key=None, left_label='Scene-Image CLIP Score',
                                             right_label=None, png_name='scene_clip_score')
 
-            device = "cuda" if torch.cuda.is_available() else "cpu"     # Save within the model path directory
-            clip_model, clip_processor = load_clip_model(args.clip_model_name, device)
-            print(f"Loaded CLIP model {args.clip_model_name} for scoring generated samples.")
-
-        if args.plot_validation_caption_score or args.plot_clip_score:
-            _, id_to_char, char_to_id, tile_descriptors = extract_tileset(args.tileset)
-        
         if args.auto_augment:
             dataset_growth_plotter, dataset_growth_plot_thread = gen_train_help.start_plotter(
                 log_file=dataset_growth_log_file,
@@ -823,6 +837,13 @@ def main():
                 png_name='dataset_growth'
             )
     
+    # Validation runs on every process, although only the main process writes plots.
+    if args.plot_clip_score:
+        clip_model, clip_processor = load_clip_model(args.clip_model_name, accelerator.device)
+        print(f"Loaded CLIP model {args.clip_model_name} for scoring generated samples.")
+    if args.plot_validation_caption_score or args.plot_clip_score:
+        _, id_to_char, char_to_id, tile_descriptors = extract_tileset(args.tileset)
+
     # Only used with early stopping
     patience = args.patience if hasattr(args, 'patience') else 30
     early_stop = False
@@ -885,6 +906,8 @@ def main():
                 # checkpoint) so resuming still works correctly if --lr_scheduler_type isn't
                 # re-passed identically on the command line.
                 saved_scheduler_type = scheduler_config.get("type", "cosine")
+                if saved_scheduler_type == "plateau" and not args.val_json:
+                    raise ValueError("Resuming a plateau scheduler requires --val_json")
                 if saved_scheduler_type == "plateau":
                     lr_scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
                         optimizer,
@@ -916,6 +939,7 @@ def main():
 
             # After loading the pipeline and re-preparing with accelerator:
             early_stop_path = os.path.join(latest_ckpt, "early_stop_state.json")
+            early_stop_state = {}
             if os.path.exists(early_stop_path):
                 with open(early_stop_path, "r") as f:
                     early_stop_state = json.load(f)
@@ -929,7 +953,29 @@ def main():
                 best_epoch = 0
                 epochs_since_improvement = 0
                 
-            have_best_checkpoint = os.path.isdir(os.path.join(args.output_dir, "checkpoint-best"))
+            # A numbered checkpoint can precede checkpoint-best (e.g. after interruption),
+            # or have been created under another criterion. Never load a future/incompatible
+            # best into the resumed run; its best tracking must restart instead.
+            have_best_checkpoint = bool(args.val_json) and os.path.isdir(os.path.join(args.output_dir, "checkpoint-best"))
+            best_info_path = os.path.join(args.output_dir, "best_model_info.json")
+            if have_best_checkpoint and os.path.exists(best_info_path):
+                with open(best_info_path, "r") as f:
+                    best_info = json.load(f)
+                have_best_checkpoint = (
+                    early_stop_state.get("best_model_criterion") == args.best_model_criterion
+                    and best_info.get("criterion") == args.best_model_criterion
+                    and best_info.get("best_epoch") == best_epoch
+                    and best_epoch <= latest_epoch
+                )
+            else:
+                have_best_checkpoint = False
+            if not have_best_checkpoint:
+                if args.val_json:
+                    print("No compatible best checkpoint for this resume point; tracking a new best from resumed validation.")
+                best_val_loss = float('inf')
+                best_caption_score = float('-inf')
+                best_epoch = 0
+                epochs_since_improvement = 0
 
             start_epoch = latest_epoch + 1
             global_step = infer_global_step_from_log(log_file)
@@ -984,7 +1030,8 @@ def main():
             "best_val_loss": best_val_loss,
             "best_caption_score": best_caption_score,
             "best_epoch": best_epoch,
-            "epochs_since_improvement": epochs_since_improvement
+            "epochs_since_improvement": epochs_since_improvement,
+            "best_model_criterion": args.best_model_criterion
         }
         early_stop_path = os.path.join(checkpoint_dir, "early_stop_state.json")
         with open(early_stop_path, "w") as f:
@@ -1013,10 +1060,11 @@ def main():
 
     stop_request_path = os.path.join(args.output_dir, STOP_REQUEST_FILENAME)
     stopped_on_request = False
+    last_completed_epoch = None
 
     for epoch in range(start_epoch, args.num_epochs):
         if args.use_early_stopping and early_stop:
-            print(f"Early stopping at epoch {epoch+1} due to no improvement in validation loss or caption score for {patience} epochs.")
+            print(f"Early stopping at epoch {epoch+1} due to no improvement in {args.best_model_criterion} for {patience} epochs.")
             break
 
         if global_step >= args.max_iterations:
@@ -1151,7 +1199,7 @@ def main():
                 # score under the width it was generated at, for the per-width adherence plot below.
                 # MM2 validation needs the MM2 tools; the SMB defaults misread the
                 # MM2 tile vocabulary.
-                if args.game == "MM2":
+                if args.game == "MM2" and args.plot_validation_caption_score:
                     mm2_assign_fn, mm2_compare_fn = mm2_caption_tools(args.tileset)
                 else:
                     mm2_assign_fn = mm2_compare_fn = None
@@ -1163,6 +1211,9 @@ def main():
                     output=False, height=scene_height, width=scene_width,
                     match_scene_width=True, per_width_scores=per_width_scores,
                     game=args.game,
+                    # Generating samples for CLIP does not imply rule-based caption scoring.
+                    # LLM prompts cannot be compared meaningfully by the caption matcher.
+                    compute_score=args.plot_validation_caption_score,
                     # MM2 caption tools (set just above); None for other games.
                     assign_caption_fn=mm2_assign_fn, compare_captions_fn=mm2_compare_fn,
                     # CLIP scores
@@ -1405,21 +1456,26 @@ def main():
                     }
                     f.write(json.dumps(log_entry) + '\n')
 
-            # TODO: Option to base early stopping and best model on CLIP scores?
-            # Early stopping logic: check if EITHER metric improved in the epoch
-            val_loss_improved = val_loss is not None and val_loss < best_val_loss
-            caption_score_improved = avg_caption_score is not None and avg_caption_score > best_caption_score
+            # Track the individual metric extrema for reporting, but select and stop using
+            # only the requested criterion. A loss improvement must not reset patience for a
+            # caption-selected run (or vice versa). Missing/non-finite values cannot improve.
+            selected_improved = metric_improved(args.best_model_criterion, val_loss, avg_caption_score,
+                                                best_val_loss, best_caption_score)
+            val_loss_improved = metric_improved("val_loss", val_loss, avg_caption_score,
+                                               best_val_loss, best_caption_score)
+            caption_score_improved = metric_improved("caption_score", val_loss, avg_caption_score,
+                                                    best_val_loss, best_caption_score)
 
             if caption_score_improved:
                 best_caption_score = avg_caption_score
 
-            if val_loss_improved: # consider caption_score_improved too?
+            if val_loss_improved:
                 best_val_loss = val_loss
 
-            # Save best model if caption score improves for text_conditionalm or validation loss for unconditional
-            if (args.text_conditional and caption_score_improved) or (not args.text_conditional and val_loss_improved):
+            if selected_improved:
                 best_epoch = epoch
                 have_best_checkpoint = True
+                epochs_since_improvement = 0
 
                 # Saved to disk immediately (into a stable "checkpoint-best" dir, overwritten
                 # in place each time) rather than held only in memory until training finishes.
@@ -1429,37 +1485,28 @@ def main():
                 save_checkpoint(epoch, dir_name="checkpoint-best")
 
                 if accelerator.is_local_main_process:
+                    # The *_at_best values describe this checkpoint. The separate best_*
+                    # extrema may have occurred at other epochs before this one.
                     best_model_info = {
                         "best_epoch": best_epoch,
-                        "best_val_loss": best_val_loss,
-                        "best_caption_score": best_caption_score if args.text_conditional else None,
+                        "criterion": args.best_model_criterion,
+                        "val_loss_at_best": val_loss,
+                        "caption_score_at_best": avg_caption_score,
+                        "text_clip_score_at_best": avg_clip_score,
+                        "scene_clip_score_at_best": avg_scene_clip_score,
+                        "best_val_loss": best_val_loss if best_val_loss != float('inf') else None,
+                        "best_caption_score": best_caption_score if best_caption_score != float('-inf') else None,
                     }
                     with open(os.path.join(args.output_dir, "best_model_info.json"), "w") as f:
                         json.dump(best_model_info, f)
 
-                print(f"New best model at epoch {epoch} (val_loss={val_loss}); saved to checkpoint-best.")
+                print(f"New best model at epoch {epoch} ({args.best_model_criterion}); saved to checkpoint-best.")
 
-            # Early stopping logic: Conditional training end when both validation and caption metrics stop improving
-            # and unconditional training ends when validation loss stops improving
-            no_improvement = False
-            if args.use_early_stopping:
-                if args.text_conditional and args.plot_validation_caption_score:
-                    no_improvement = not val_loss_improved and not caption_score_improved
-                else:
-                    no_improvement = not val_loss_improved
-
-                if no_improvement:
-                    epochs_since_improvement = epoch - best_epoch
-                    if args.text_conditional and args.plot_validation_caption_score:
-                        print(f"No improvement in val loss or caption score for {epochs_since_improvement}/{patience} epochs.")
-                    else:
-                        print(f"No improvement in val loss for {epochs_since_improvement}/{patience} epochs.")
-                    if epochs_since_improvement >= patience:
-                        if args.text_conditional and args.plot_validation_caption_score:
-                            print(f"\nEarly stopping triggered. Best val loss: {best_val_loss:.4f}, Best caption score: {best_caption_score:.4f}")
-                        else:
-                            print(f"\nEarly stopping triggered. Best val loss: {best_val_loss:.4f}")
-                        early_stop = True
+            if args.use_early_stopping and have_best_checkpoint and not selected_improved:
+                epochs_since_improvement = epoch - best_epoch
+                print(f"No improvement in {args.best_model_criterion} for {epochs_since_improvement}/{patience} epochs.")
+                if epochs_since_improvement >= patience:
+                    early_stop = True
         
         # Log metrics including validation loss
         log_metrics(epoch, avg_train_loss, lr_scheduler.get_last_lr()[0], val_loss=val_loss, step=global_step)
@@ -1480,17 +1527,20 @@ def main():
                 f"Epoch {epoch+1} of {args.num_epochs}, "
                 f"Loss: {avg_train_loss:.4f}, "
                 f"Val Loss: {val_result}, "
-                f"Caption Score: {caption_result}"
+                f"Caption Score: {caption_result}, "
+                f"Best criterion: {args.best_model_criterion}"
             )
             if args.use_early_stopping:
-                status_message += f", No improvement for {epochs_since_improvement} of {patience} epochs."
+                status_message += f", No improvement in {args.best_model_criterion} for {epochs_since_improvement} of {patience} epochs."
         else:
             status_message = (
                 f"Epoch {epoch+1} of {args.num_epochs}, "
                 f"Loss: {avg_train_loss:.4f}"
             )
+            if args.val_json:
+                status_message += f", Best criterion: {args.best_model_criterion}"
             if args.use_early_stopping:
-                status_message += f", No improvement in val loss for {epochs_since_improvement} of {patience} epochs."
+                status_message += f", No improvement in {args.best_model_criterion} for {epochs_since_improvement} of {patience} epochs."
         print(status_message)
 
         # Generate and save sample levels every N epochs
@@ -1558,8 +1608,17 @@ def main():
         # Save model every N epochs
         if epoch % args.save_model_epochs == 0 or epoch == args.num_epochs - 1:
             save_checkpoint(epoch)
+        last_completed_epoch = epoch
 
     try:
+        # The root pipeline below is overwritten with the best model, so preserve the last
+        # completed weights first. A numbered copy also lets resume pick the final epoch,
+        # including after early stopping between the regular checkpoint intervals.
+        if last_completed_epoch is not None:
+            if last_completed_epoch % args.save_model_epochs != 0 and last_completed_epoch != args.num_epochs - 1:
+                save_checkpoint(last_completed_epoch)
+            save_checkpoint(last_completed_epoch, dir_name="checkpoint-last")
+            print(f"Last model from epoch {last_completed_epoch} saved to checkpoint-last.")
         # Clean up plotting resources
         if accelerator.is_local_main_process and plotter:
             # Better thread cleanup
@@ -1596,18 +1655,15 @@ def main():
         # in-memory clone -- best_model_info.json was already written at that point too.
         if have_best_checkpoint:
             best_ckpt_dir = os.path.join(args.output_dir, "checkpoint-best")
-            print(f"\nLoading best model from {best_ckpt_dir} (best epoch {best_epoch})")
+            print(f"\nLoading best model from {best_ckpt_dir} (best epoch {best_epoch}, criterion: {args.best_model_criterion})")
             best_pipeline = get_pipeline(best_ckpt_dir)
             accelerator.unwrap_model(model).load_state_dict(best_pipeline.unet.state_dict())
 
-            if args.text_conditional:
-                print(f"Best caption score: {best_caption_score:.4f}")
-            else:
-                print(f"Best validation loss: {best_val_loss:.4f}")
         else:
-            print("\nNo checkpoint-best was ever saved (validation loss/caption score never "
-                  "improved over the run's starting values); the final model reflects the last "
-                  "epoch trained instead.")
+            if not args.val_json:
+                print("\nNo validation dataset; the final model reflects the last epoch trained.")
+            else:
+                print("\nNo checkpoint-best was saved; the final model reflects the last epoch trained.")
         
         # Final model save
         if args.text_conditional:

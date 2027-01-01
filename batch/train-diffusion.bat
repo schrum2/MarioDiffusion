@@ -11,8 +11,7 @@ REM   <type>   "regular", "absence", "negative", "llm", or "none"
 REM              - "none" trains an UNCONDITIONAL model (no captions at all)
 REM              - "negative" trains a regular conditional model with
 REM                --negative_prompt_training enabled
-REM              - "llm" should be combined with [extra args...] to 
-REM                identify caption sources
+REM              - "llm" requires [extra args...] identifying caption sources
 REM   <game>   Mario, LR, MM-Simple, MM-Full, MMLV, MM2
 REM   [model]  optional, defaults to "MLM". One of:
 REM              MLM     - trains its own MLM transformer text encoder
@@ -49,7 +48,8 @@ REM   [extra args...] optional. Any additional arguments are treated as
 REM              caption_source_keys values and forwarded to train_diffusion.py
 REM              as --caption_source_keys <key1> <key2> ... . If supplied,
 REM              the run must use a non-MLM, non-unconditional training setup.
-REM              These runs also skip caption-adherence evaluation.
+REM              The caption type, not the presence of source keys, determines scoring.
+REM              For "llm", specify the keys containing the LLM captions.
 REM
 REM Data sources containing "128" use --batch_size 16 because their larger
 REM training samples need a smaller batch size to fit in VRAM.
@@ -137,9 +137,10 @@ for %%A in (%*) do (
     set /a ARG_INDEX+=1
     set "ARG_VALUE=%%~A"
     if !ARG_INDEX! GTR 9 (
-        set "ARG_IS_INT="
-        set /a ARG_IS_INT=!ARG_VALUE! 2>nul
-        if not errorlevel 1 set "ARG_IS_INT=1" 
+        REM SET /A accepts undefined variable names as zero, so it cannot distinguish
+        REM a source key such as deterministic_captions from an integer here.
+        set "ARG_IS_INT=1"
+        for /f "delims=-0123456789" %%N in ("!ARG_VALUE!") do set "ARG_IS_INT="
         if !ARG_INDEX! EQU 10 (
             if defined ARG_IS_INT (
                 set "NUM_CAPTIONS=!ARG_VALUE!"
@@ -151,11 +152,21 @@ for %%A in (%*) do (
                 set "CAPTION_SOURCE_KEYS=!CAPTION_SOURCE_KEYS! !ARG_VALUE!"
             )
         ) else if !ARG_INDEX! EQU 11 (
-            if /I "!ARG_VALUE!"=="yes" set "COMPARE_CHECKPOINTS=yes"
-            if /I "!ARG_VALUE!"=="no" set "COMPARE_CHECKPOINTS=no"
+            if /I "!ARG_VALUE!"=="yes" (
+                set "COMPARE_CHECKPOINTS=yes"
+            ) else if /I "!ARG_VALUE!"=="no" (
+                set "COMPARE_CHECKPOINTS=no"
+            ) else (
+                set "CAPTION_SOURCE_KEYS=!CAPTION_SOURCE_KEYS! !ARG_VALUE!"
+            )
         ) else if !ARG_INDEX! EQU 12 (
-            if /I "!ARG_VALUE!"=="yes" set "POST_EVALUATION=yes"
-            if /I "!ARG_VALUE!"=="no" set "POST_EVALUATION=no"
+            if /I "!ARG_VALUE!"=="yes" (
+                set "POST_EVALUATION=yes"
+            ) else if /I "!ARG_VALUE!"=="no" (
+                set "POST_EVALUATION=no"
+            ) else (
+                set "CAPTION_SOURCE_KEYS=!CAPTION_SOURCE_KEYS! !ARG_VALUE!"
+            )
         ) else (
             set "CAPTION_SOURCE_KEYS=!CAPTION_SOURCE_KEYS! !ARG_VALUE!"
         )
@@ -181,6 +192,14 @@ if defined CAPTION_SOURCE_KEYS (
 )
 if defined NUM_CAPTIONS if not defined CAPTION_SOURCE_KEYS (
     echo Error: num_captions requires caption_source_keys values in the extra args.
+    exit /b 1
+)
+if /I "%TYPE%"=="llm" if not defined CAPTION_SOURCE_KEYS (
+    echo Error: llm training requires caption_source_keys values in the extra args.
+    exit /b 1
+)
+if /I not "%TYPE%"=="llm" if defined CAPTION_SOURCE_KEYS (
+    echo Error: caption_source_keys require type llm; use the caption field for deterministic training.
     exit /b 1
 )
 
@@ -372,8 +391,14 @@ REM ===========================================================================
 REM Step 2: diffusion model training.
 REM If MODEL_DIR already exists, as to resume.
 REM ===========================================================================
+REM MODEL_TYPE retains "negative" even though TYPE was changed to "regular" for its dataset.
+REM Keyed sources can mix LLM and deterministic captions; use loss for the entire pool.
 set "CAPTION_SCORE_PLOT_FLAG=--plot_validation_caption_score"
-if defined CAPTION_SOURCE_KEYS set "CAPTION_SCORE_PLOT_FLAG="
+set "BEST_MODEL_FLAG=--best_model_criterion caption_score"
+if /I "%MODEL_TYPE%"=="llm" (
+    set "CAPTION_SCORE_PLOT_FLAG="
+    set "BEST_MODEL_FLAG=--best_model_criterion val_loss"
+)
 
 if /I "%UNCONDITIONAL%"=="true" (
     python train_diffusion.py     --save_image_epochs %DIFFUSION_EPOCHS% --augment                    --output_dir "%MODEL_DIR%" --num_epochs %DIFFUSION_EPOCHS% --json %TRAIN_DATA% --val_json %VAL_DATA% --seed %SEED% --game %GAME% %BLOCK_EMBED_FLAG% %BATCH_SIZE_FLAG% %CAPTION_SOURCE_KEYS_ARG%
@@ -383,13 +408,13 @@ if /I "%UNCONDITIONAL%"=="true" (
     )
 ) else (
     if /I "%USE_MLM%"=="true" (
-        python train_diffusion.py --save_image_epochs %DIFFUSION_EPOCHS% --augment --text_conditional --output_dir "%MODEL_DIR%" --num_epochs %DIFFUSION_EPOCHS% --json %TRAIN_DATA% --val_json %VAL_DATA% --seed %SEED% --game %GAME% %BLOCK_EMBED_FLAG% %BATCH_SIZE_FLAG% %CAPTIONS_PER_KEY_FLAG% %CAPTION_SOURCE_KEYS_ARG% %DIFF_FLAGS% %DESCRIBE_ABSENCE_FLAG% %CAPTION_SCORE_PLOT_FLAG% --plot_clip_score --pkl %TOKENIZER% --mlm_model_dir %MLM_OUTPUT%
+        python train_diffusion.py --save_image_epochs %DIFFUSION_EPOCHS% --augment --text_conditional --output_dir "%MODEL_DIR%" --num_epochs %DIFFUSION_EPOCHS% --json %TRAIN_DATA% --val_json %VAL_DATA% --seed %SEED% --game %GAME% %BLOCK_EMBED_FLAG% %BATCH_SIZE_FLAG% %CAPTIONS_PER_KEY_FLAG% %CAPTION_SOURCE_KEYS_ARG% %DIFF_FLAGS% %DESCRIBE_ABSENCE_FLAG% %CAPTION_SCORE_PLOT_FLAG% %BEST_MODEL_FLAG% --plot_clip_score --pkl %TOKENIZER% --mlm_model_dir %MLM_OUTPUT%
         if errorlevel 1 (
             echo Error: train_diffusion.py failed.
             exit /b 1
         )
     ) else (
-        python train_diffusion.py --save_image_epochs %DIFFUSION_EPOCHS% --augment --text_conditional --output_dir "%MODEL_DIR%" --num_epochs %DIFFUSION_EPOCHS% --json %TRAIN_DATA% --val_json %VAL_DATA% --seed %SEED% --game %GAME% %BLOCK_EMBED_FLAG% %BATCH_SIZE_FLAG% %CAPTIONS_PER_KEY_FLAG% %CAPTION_SOURCE_KEYS_ARG% %DIFF_FLAGS% %DESCRIBE_ABSENCE_FLAG% %CAPTION_SCORE_PLOT_FLAG% --plot_clip_score --pretrained_language_model "%MODEL_NAME%" %SPLIT_FLAG%
+        python train_diffusion.py --save_image_epochs %DIFFUSION_EPOCHS% --augment --text_conditional --output_dir "%MODEL_DIR%" --num_epochs %DIFFUSION_EPOCHS% --json %TRAIN_DATA% --val_json %VAL_DATA% --seed %SEED% --game %GAME% %BLOCK_EMBED_FLAG% %BATCH_SIZE_FLAG% %CAPTIONS_PER_KEY_FLAG% %CAPTION_SOURCE_KEYS_ARG% %DIFF_FLAGS% %DESCRIBE_ABSENCE_FLAG% %CAPTION_SCORE_PLOT_FLAG% %BEST_MODEL_FLAG% --plot_clip_score --pretrained_language_model "%MODEL_NAME%" %SPLIT_FLAG%
         if errorlevel 1 (
             echo Error: train_diffusion.py failed.
             exit /b 1

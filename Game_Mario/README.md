@@ -118,6 +118,20 @@ This command generates the datasets at widths 16, 32, 64, and 128 and combines a
 
 ## Complete training and evaluation sequence
 
+For conditional training with deterministic captions, the batch file uses validation
+caption adherence to select `checkpoint-best`, as in the original Mario workflow.
+Direct `train_diffusion.py` runs with a validation set and the ordinary `caption` field
+do the same; `--best_model_criterion val_loss` selects by loss instead. Early stopping,
+if enabled, uses the selected criterion. With a validation dataset, validation loss and
+both conditional CLIP scores are plotted, while caption adherence is plotted only when
+it is the selected criterion. Without validation, these scores and best-model selection
+are unavailable; the final model uses the last weights. Early stopping and the plateau
+learning-rate scheduler require validation.
+
+When a best checkpoint is selected, the output directory loads it by default. `best_model_info.json` records its
+zero-based epoch, criterion, and validation metrics at that epoch. Use the directory
+`checkpoint-last` as `--model_path` to load the last completed model instead.
+
 The next two sections go into detail on training both the text encoder and the diffusion model, but if you want to train the whole thing all at once and use default settings from our paper, we have some batch files you can use. Be forewarned that after training, these batch files will also embark on a somewhat lengthy data collection process used to evaluate the models, so if you just want to train a model and then play with it yourself, you might want to skip to the more specific instructions below. If you want to use these batch files, you will need to be in the actual batch directory first:
 ```
 cd batch

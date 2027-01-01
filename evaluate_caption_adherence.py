@@ -736,19 +736,21 @@ def main():
             have_hamming_scores = bool(hamming_all_scores) and len(hamming_all_scores) == len(scenes)
             have_js_scores = bool(js_all_scores) and len(js_all_scores) == len(scenes)
             paired = []
-            if game == "MMLV":
+            if game == "MMLV" and not args.no_caption_score:
                 mmlv_assign_fn, _ = mmlv_caption_tools(tileset, describe_absence=args.describe_absence)
             for idx, (prompt, scene, metadata) in enumerate(zip(all_prompts, scenes, prompt_metadata or [None] * len(scenes))):
-                if game == "LR":
-                    capt_scene = [[tile % common_settings.LR_TILE_COUNT for tile in row] for row in scene]
-                    caption = lr_assign_caption(capt_scene, id_to_char, char_to_id, tile_descriptors, False, args.describe_absence)
-                elif game == "MMLV":
-                    caption = mmlv_assign_fn(scene)
-                elif game in ("MM-Simple", "MM-Full"):
-                    caption = mm_assign_caption(scene, id_to_char, char_to_id, tile_descriptors, False, args.describe_absence)
-                else:  # Mario
-                    caption = assign_caption(scene, id_to_char, char_to_id, tile_descriptors, False, args.describe_absence)
-                entry = {"prompt": prompt, "caption": caption, "scene": scene}
+                entry = {"prompt": prompt, "scene": scene}
+                if not args.no_caption_score:
+                    if game == "LR":
+                        capt_scene = [[tile % common_settings.LR_TILE_COUNT for tile in row] for row in scene]
+                        caption = lr_assign_caption(capt_scene, id_to_char, char_to_id, tile_descriptors, False, args.describe_absence)
+                    elif game == "MMLV":
+                        caption = mmlv_assign_fn(scene)
+                    elif game in ("MM-Simple", "MM-Full"):
+                        caption = mm_assign_caption(scene, id_to_char, char_to_id, tile_descriptors, False, args.describe_absence)
+                    else:  # Mario
+                        caption = assign_caption(scene, id_to_char, char_to_id, tile_descriptors, False, args.describe_absence)
+                    entry["caption"] = caption
                 if have_compare_scores:
                     entry["score"] = compare_all_scores[idx]
                 if have_clip_scores:
@@ -987,7 +989,7 @@ def track_caption_adherence(args, device, dataloader, id_to_char, char_to_id, ti
     
     # MM2 checkpoints need the MM2 tools, not the SMB defaults (as in main()).
     assign_caption_fn = compare_captions_fn = None
-    if "mm2" in os.path.basename(tileset).lower():
+    if not args.no_caption_score and "mm2" in os.path.basename(tileset).lower():
         assign_caption_fn, compare_captions_fn = mm2_caption_tools(tileset)
 
     width_range = resolve_eval_width_range(args)
@@ -1036,15 +1038,17 @@ def track_caption_adherence(args, device, dataloader, id_to_char, char_to_id, ti
             exit(1)
 
     # Initialize Plotter
-    plotter = Plotter(
-        log_file=scores_jsonl_path,
-        update_interval=0.1,
-        left_key="score",
-        right_key=None,
-        left_label="Caption Score",
-        right_label=None,
-        output_png=plot_png_path
-    )
+    plotter = None
+    if not args.no_caption_score:
+        plotter = Plotter(
+            log_file=scores_jsonl_path,
+            update_interval=0.1,
+            left_key="score",
+            right_key=None,
+            left_label="Caption Score",
+            right_label=None,
+            output_png=plot_png_path
+        )
 
     # Companion Plotter for CLIP score, reading the same jsonl file but a different key.
     # Only created when --use_clip_score is set, since the jsonl rows otherwise have no
@@ -1073,10 +1077,12 @@ def track_caption_adherence(args, device, dataloader, id_to_char, char_to_id, ti
 
     # Start plotting in a background thread
     import threading
-    plot_thread = threading.Thread(target=plotter.start_plotting)
-    plot_thread.daemon = True
-    plotter.running = True
-    plot_thread.start()
+    plot_thread = None
+    if plotter is not None:
+        plot_thread = threading.Thread(target=plotter.start_plotting)
+        plot_thread.daemon = True
+        plotter.running = True
+        plot_thread.start()
 
     clip_plot_thread = None
     if clip_plotter is not None:
@@ -1113,6 +1119,7 @@ def track_caption_adherence(args, device, dataloader, id_to_char, char_to_id, ti
                 args.describe_absence, output=False, width=width, height=height, random_width=args.random_width, 
                 width_range=width_range, match_scene_width=args.match_scene_width, per_width_scores=per_width_scores, game=args.game,
                 assign_caption_fn=assign_caption_fn, compare_captions_fn=compare_captions_fn,
+                compute_score=not args.no_caption_score,
                 compute_clip=args.use_clip_score, clip_model=clip_model, clip_processor=clip_processor
             )
 
@@ -1127,7 +1134,8 @@ def track_caption_adherence(args, device, dataloader, id_to_char, char_to_id, ti
             #scene_clip_values = [score for score in scene_clip_all_scores if score is not None] if scene_clip_all_scores is not None else []
             #avg_scene_clip_score = (sum(scene_clip_values) / len(scene_clip_values)) if scene_clip_values else None
 
-            print(f"Checkpoint {checkpoint_dir} - Average caption adherence score: {avg_score:.4f}")
+            if avg_score is not None:
+                print(f"Checkpoint {checkpoint_dir} - Average caption adherence score: {avg_score:.4f}")
             if avg_clip_score is not None:
                 print(f"Checkpoint {checkpoint_dir} - Average CLIP score: {avg_clip_score:.4f}")
             if avg_scene_clip_score is not None:
@@ -1142,15 +1150,17 @@ def track_caption_adherence(args, device, dataloader, id_to_char, char_to_id, ti
             scores_by_epoch.append((epoch, avg_score, checkpoint_dir))
 
             # Update the plots after each checkpoint
-            plotter.update_plot()
+            if plotter is not None:
+                plotter.update_plot()
             plot_scores_by_width(scores_jsonl_path, width_plot_png_path)
             if clip_plotter is not None:
                 clip_plotter.update_plot()
             if scene_clip_plotter is not None:
                 scene_clip_plotter.update_plot()
 
-    plotter.stop_plotting()
-    plot_thread.join(timeout=1)
+    if plotter is not None:
+        plotter.stop_plotting()
+        plot_thread.join(timeout=1)
     if clip_plotter is not None:
         clip_plotter.stop_plotting()
         clip_plot_thread.join(timeout=1)
@@ -1182,7 +1192,7 @@ def calculate_caption_score_and_samples(device, pipe, dataloader, inference_step
     # assign_caption_fn/compare_captions_fn override the game detection below, for
     # Mario Maker (which the height checks can't tell from Mario: both MARIO_HEIGHT).
     # Set here for MMLV so train_diffusion.py and every checkpoint comparison get them too.
-    if game == "MMLV" and assign_caption_fn is None:
+    if compute_score and game == "MMLV" and assign_caption_fn is None:
         assign_caption_fn, compare_captions_fn = mmlv_caption_tools(common_settings.MMLV_TILESET, describe_absence=describe_absence)
 
     #Used for potential level scene pruning later
@@ -1232,10 +1242,17 @@ def calculate_caption_score_and_samples(device, pipe, dataloader, inference_step
         # Needed for scene CLIP scoring (compute_clip) and/or hamming distance against the
         # source scene, so fetch it whenever the dataset can supply it rather than gating it
         # on compute_clip alone.
-        batch_source_scenes = (
-            dataloader.dataset.data[prompt_index:prompt_index + actual_batch_size]
-            if hasattr(dataloader.dataset, "data") else None
-        )
+        if original_mode == "diff_text":
+            embeddings = getattr(dataloader.dataset, "block_embeddings", None)
+            if embeddings is not None:
+                embeddings = embeddings.to(batch[0].device)
+            source_scenes = convert_to_level_format(batch[0], embeddings).tolist()
+            batch_source_scenes = [{"scene": scene} for scene in source_scenes]
+        else:
+            batch_source_scenes = (
+                dataloader.dataset.data[prompt_index:prompt_index + actual_batch_size]
+                if hasattr(dataloader.dataset, "data") else None
+            )
         prompt_index += actual_batch_size
 
         # Capture the source scene width before the scene is pruned out of the batch below.
@@ -1301,7 +1318,10 @@ def calculate_caption_score_and_samples(device, pipe, dataloader, inference_step
                 # Convert this sample to a tile-id scene grid once; reused below both for the
                 # hamming distance against the source scene and (when compute_score) for
                 # deriving the sample's own caption.
-                sample_scene_grid = convert_to_level_format(samples[i].unsqueeze(0))[0].tolist()  # Always just one scene: (1,16,16)
+                embeddings = getattr(dataloader.dataset, "block_embeddings", None)
+                if embeddings is not None:
+                    embeddings = embeddings.to(samples.device)
+                sample_scene_grid = convert_to_level_format(samples[i].unsqueeze(0), embeddings)[0].tolist()
 
                 # CLIP scoring is independent of compute_score (works for LLM captions too),
                 # so it runs here before the compute_score early-continue below.
