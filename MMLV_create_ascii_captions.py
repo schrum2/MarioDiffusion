@@ -21,7 +21,7 @@ import util.common_settings as common_settings
 # Bump this whenever a change is meant to alter the captions. Datasets record it under
 # CAPTION_VERSION_KEY so captions/MMLV_caption_match.py can tell whether a dataset's captions still
 # match the captioner that will describe generated levels.
-CAPTIONER_VERSION = 2
+CAPTIONER_VERSION = 4
 CAPTION_VERSION_KEY = "caption_version"
 
 
