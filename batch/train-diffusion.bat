@@ -138,9 +138,10 @@ for %%A in (%*) do (
     set /a ARG_INDEX+=1
     set "ARG_VALUE=%%~A"
     if !ARG_INDEX! GTR 9 (
-        set "ARG_IS_INT="
-        set /a ARG_IS_INT=!ARG_VALUE! 2>nul
-        if not errorlevel 1 set "ARG_IS_INT=1" 
+        REM SET /A accepts undefined variable names as zero, so it cannot distinguish
+        REM a source key such as deterministic_captions from an integer here.
+        set "ARG_IS_INT=1"
+        for /f "delims=-0123456789" %%N in ("!ARG_VALUE!") do set "ARG_IS_INT="
         if !ARG_INDEX! EQU 10 (
             if defined ARG_IS_INT (
                 set "NUM_CAPTIONS=!ARG_VALUE!"
@@ -152,11 +153,21 @@ for %%A in (%*) do (
                 set "CAPTION_SOURCE_KEYS=!CAPTION_SOURCE_KEYS! !ARG_VALUE!"
             )
         ) else if !ARG_INDEX! EQU 11 (
-            if /I "!ARG_VALUE!"=="yes" set "COMPARE_CHECKPOINTS=yes"
-            if /I "!ARG_VALUE!"=="no" set "COMPARE_CHECKPOINTS=no"
+            if /I "!ARG_VALUE!"=="yes" (
+                set "COMPARE_CHECKPOINTS=yes"
+            ) else if /I "!ARG_VALUE!"=="no" (
+                set "COMPARE_CHECKPOINTS=no"
+            ) else (
+                set "CAPTION_SOURCE_KEYS=!CAPTION_SOURCE_KEYS! !ARG_VALUE!"
+            )
         ) else if !ARG_INDEX! EQU 12 (
-            if /I "!ARG_VALUE!"=="yes" set "POST_EVALUATION=yes"
-            if /I "!ARG_VALUE!"=="no" set "POST_EVALUATION=no"
+            if /I "!ARG_VALUE!"=="yes" (
+                set "POST_EVALUATION=yes"
+            ) else if /I "!ARG_VALUE!"=="no" (
+                set "POST_EVALUATION=no"
+            ) else (
+                set "CAPTION_SOURCE_KEYS=!CAPTION_SOURCE_KEYS! !ARG_VALUE!"
+            )
         ) else (
             set "CAPTION_SOURCE_KEYS=!CAPTION_SOURCE_KEYS! !ARG_VALUE!"
         )
