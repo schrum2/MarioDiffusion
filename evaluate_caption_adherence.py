@@ -1182,7 +1182,7 @@ def calculate_caption_score_and_samples(device, pipe, dataloader, inference_step
     # assign_caption_fn/compare_captions_fn override the game detection below, for
     # Mario Maker (which the height checks can't tell from Mario: both MARIO_HEIGHT).
     # Set here for MMLV so train_diffusion.py and every checkpoint comparison get them too.
-    if game == "MMLV" and assign_caption_fn is None:
+    if compute_score and game == "MMLV" and assign_caption_fn is None:
         assign_caption_fn, compare_captions_fn = mmlv_caption_tools(common_settings.MMLV_TILESET, describe_absence=describe_absence)
 
     #Used for potential level scene pruning later
@@ -1232,10 +1232,17 @@ def calculate_caption_score_and_samples(device, pipe, dataloader, inference_step
         # Needed for scene CLIP scoring (compute_clip) and/or hamming distance against the
         # source scene, so fetch it whenever the dataset can supply it rather than gating it
         # on compute_clip alone.
-        batch_source_scenes = (
-            dataloader.dataset.data[prompt_index:prompt_index + actual_batch_size]
-            if hasattr(dataloader.dataset, "data") else None
-        )
+        if original_mode == "diff_text":
+            embeddings = getattr(dataloader.dataset, "block_embeddings", None)
+            if embeddings is not None:
+                embeddings = embeddings.to(batch[0].device)
+            source_scenes = convert_to_level_format(batch[0], embeddings).tolist()
+            batch_source_scenes = [{"scene": scene} for scene in source_scenes]
+        else:
+            batch_source_scenes = (
+                dataloader.dataset.data[prompt_index:prompt_index + actual_batch_size]
+                if hasattr(dataloader.dataset, "data") else None
+            )
         prompt_index += actual_batch_size
 
         # Capture the source scene width before the scene is pruned out of the batch below.
@@ -1301,7 +1308,10 @@ def calculate_caption_score_and_samples(device, pipe, dataloader, inference_step
                 # Convert this sample to a tile-id scene grid once; reused below both for the
                 # hamming distance against the source scene and (when compute_score) for
                 # deriving the sample's own caption.
-                sample_scene_grid = convert_to_level_format(samples[i].unsqueeze(0))[0].tolist()  # Always just one scene: (1,16,16)
+                embeddings = getattr(dataloader.dataset, "block_embeddings", None)
+                if embeddings is not None:
+                    embeddings = embeddings.to(samples.device)
+                sample_scene_grid = convert_to_level_format(samples[i].unsqueeze(0), embeddings)[0].tolist()
 
                 # CLIP scoring is independent of compute_score (works for LLM captions too),
                 # so it runs here before the compute_score early-continue below.
