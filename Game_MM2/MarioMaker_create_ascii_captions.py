@@ -8,7 +8,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from captions.util import sorted_tile_chars
+from captions.util import sorted_tile_chars, fallback_caption
 
 # Tags used to describe tile properties rather than identity; everything in a
 # tile's tag list other than these is treated as part of its name.
@@ -886,6 +886,12 @@ def assign_caption(scene, id_to_char, char_names, ground_chars=None,
         add_to_caption(count_phrase(count, name), left)
 
     caption = " ".join(end_phrase(p) for p in phrases)
+    if not caption.strip():
+        names = {char: (name.lower() + " tile", name.lower() + " tiles")
+                 for char, name in char_names.items()}
+        caption, fallback_details = fallback_caption(scene, id_to_char, {"_", " "}, names)
+        if return_details:
+            details.update(fallback_details)
     return (caption, details) if return_details else caption
 
 

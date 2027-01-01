@@ -120,6 +120,8 @@ def build_phrase_bank(tileset_path=common_settings.MMLV_TILESET):
     for char, names in MOVING_PLATFORM_NAMES.items():
         if char in char_to_id:
             add(names, count_only=True)
+            counted[names[0] + " tile"] = names[0]
+            counted[names[0] + " tiles"] = names[0]
     absences.add(MOVING_PLATFORM_NAMES["M"][1])
 
     if "A" in char_to_id:

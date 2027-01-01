@@ -2,7 +2,7 @@ import json
 import sys
 import os
 from collections import Counter
-from captions.util import extract_tileset, describe_size, describe_quantity, get_tile_descriptors, analyze_floor, count_in_scene, count_caption_phrase, in_column, analyze_ceiling, flood_fill
+from captions.util import extract_tileset, describe_size, describe_quantity, get_tile_descriptors, analyze_floor, count_in_scene, count_caption_phrase, in_column, analyze_ceiling, flood_fill, fallback_caption
 
 import util.common_settings as common_settings
 
@@ -739,6 +739,13 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
     loose_block_phrase = count_caption_phrase(scene, [char_to_id['X'], char_to_id['S']], "loose block", "loose blocks", describe_absence=describe_absence, exclude=already_accounted)
     add_to_caption(loose_block_phrase, [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row) if t in [char_to_id['X'], char_to_id['S']] and (r, c) not in already_accounted])
 
+    if not caption.strip():
+        caption, fallback_details = fallback_caption(scene, id_to_char, {"-"}, {
+            "[": ("left pipe tile", "left pipe tiles"), "]": ("right pipe tile", "right pipe tiles"),
+            "b": ("cannon bottom", "cannon bottoms"),
+        })
+        if return_details:
+            details.update(fallback_details)
     return (caption.strip(), details) if return_details else caption.strip()
 
 if __name__ == "__main__":
