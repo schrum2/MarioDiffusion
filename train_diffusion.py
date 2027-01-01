@@ -35,7 +35,7 @@ from create_ascii_captions import assign_caption
 import astar.astar_traversability_check
 from util.energy_tracking import track_energy
 from util import run_report
-from util.training_metrics import metric_improved, validate_best_model_criterion
+from util.training_metrics import metric_improved, resolve_best_model_criterion, validate_best_model_criterion
 
 
 # REVISION CANDIDATE: mse_loss, reconstruction_loss, and combined_loss are self-contained
@@ -171,7 +171,8 @@ def parse_args():
     
     # Output args
     parser.add_argument("--output_dir", type=str, default="level-diffusion-output", help="Output directory")
-    parser.add_argument("--best_model_criterion",type=str,default="val_loss",choices=["val_loss", "caption_score"],help="Criterion to determine the best model: 'val_loss' for lowest validation loss, 'caption_score' for highest caption score")
+    parser.add_argument("--best_model_criterion", type=str, default=None, choices=["val_loss", "caption_score"],
+                        help="Best checkpoint and early-stopping criterion. By default, conditional training with a validation set and no caption_source_keys uses caption_score; other runs use val_loss. Set explicitly for your caption type.")
     
     # Diffusion scheduler args
     parser.add_argument("--num_train_timesteps", type=int, default=1000, help="Number of diffusion timesteps")
@@ -380,8 +381,20 @@ def main():
         args = gen_train_help.update_args_from_config(args, config)
         print("Training will use parameters from the config file.")
 
+    # Resolve after loading the config so CLI and JSON overrides have identical behavior.
+    # The historical conditional workflow uses the rule-based "caption" field; keyed
+    # sources often contain LLM text, so default those to loss rather than assuming their
+    # wording is compatible with the deterministic caption matcher. Users with LLM text
+    # in "caption", or deterministic keyed sources, must explicitly choose the criterion.
+    args.best_model_criterion = resolve_best_model_criterion(
+        args.best_model_criterion, args.text_conditional, args.caption_source_keys, args.val_json)
+    if args.best_model_criterion == "caption_score" and args.text_conditional and args.val_json:
+        # A caption-selected checkpoint must actually compute the score at every validation,
+        # even when the caller did not separately request its plot.
+        args.plot_validation_caption_score = True
     validate_best_model_criterion(args.best_model_criterion, args.text_conditional,
                                   args.plot_validation_caption_score, args.val_json)
+    print(f"Best checkpoint and early stopping criterion: {args.best_model_criterion}")
 
     # Check if output directory already exists
     if os.path.exists(args.output_dir):
@@ -934,6 +947,9 @@ def main():
                 best_epoch = 0
                 epochs_since_improvement = 0
                 
+            # A numbered checkpoint can precede checkpoint-best (e.g. after interruption),
+            # or have been created under another criterion. Never load a future/incompatible
+            # best into the resumed run; its best tracking must restart instead.
             have_best_checkpoint = os.path.isdir(os.path.join(args.output_dir, "checkpoint-best"))
             best_info_path = os.path.join(args.output_dir, "best_model_info.json")
             if have_best_checkpoint and os.path.exists(best_info_path):
@@ -1188,6 +1204,8 @@ def main():
                     output=False, height=scene_height, width=scene_width,
                     match_scene_width=True, per_width_scores=per_width_scores,
                     game=args.game,
+                    # Generating samples for CLIP does not imply rule-based caption scoring.
+                    # LLM prompts cannot be compared meaningfully by the caption matcher.
                     compute_score=args.plot_validation_caption_score,
                     # MM2 caption tools (set just above); None for other games.
                     assign_caption_fn=mm2_assign_fn, compare_captions_fn=mm2_compare_fn,
@@ -1431,6 +1449,9 @@ def main():
                     }
                     f.write(json.dumps(log_entry) + '\n')
 
+            # Track the individual metric extrema for reporting, but select and stop using
+            # only the requested criterion. A loss improvement must not reset patience for a
+            # caption-selected run (or vice versa). Missing/non-finite values cannot improve.
             selected_improved = metric_improved(args.best_model_criterion, val_loss, avg_caption_score,
                                                 best_val_loss, best_caption_score)
             val_loss_improved = metric_improved("val_loss", val_loss, avg_caption_score,
@@ -1457,6 +1478,8 @@ def main():
                 save_checkpoint(epoch, dir_name="checkpoint-best")
 
                 if accelerator.is_local_main_process:
+                    # The *_at_best values describe this checkpoint. The separate best_*
+                    # extrema may have occurred at other epochs before this one.
                     best_model_info = {
                         "best_epoch": best_epoch,
                         "criterion": args.best_model_criterion,
@@ -1578,6 +1601,9 @@ def main():
         last_completed_epoch = epoch
 
     try:
+        # The root pipeline below is overwritten with the best model, so preserve the last
+        # completed weights first. A numbered copy also lets resume pick the final epoch,
+        # including after early stopping between the regular checkpoint intervals.
         if last_completed_epoch is not None:
             if last_completed_epoch % args.save_model_epochs != 0 and last_completed_epoch != args.num_epochs - 1:
                 save_checkpoint(last_completed_epoch)

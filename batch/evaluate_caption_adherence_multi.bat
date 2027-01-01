@@ -1,7 +1,7 @@
 @echo off
 setlocal enabledelayedexpansion
 REM Usage: evaluate_caption_adherence_multi.bat <model_path> <type> <data> <game> [compare_checkpoints] [caption_source_key ...]
-REM <type> should be "regular" or "absence"
+REM <type> should be "regular", "absence", or "llm"
 REM <data> Dataset prefix: should be "SMB1", "SMB2", "Mar1and2", "LR", etc
 REM <game> Game: Mario, LR, MMLV, etc.
 REM [compare_checkpoints] optional, defaults to yes. Set to no to skip the calls
@@ -20,16 +20,22 @@ set COMPARE_CHECKPOINTS=yes
 REM --- Read optional compare_checkpoints flag and caption_source_key values ---
 set "CAPTION_SOURCE_KEYS="
 set "CAPTION_SOURCE_KEYS_ARG="
-shift
-shift
-shift
-shift
-if /I "%~1"=="yes" set "COMPARE_CHECKPOINTS=yes" & shift
-if /I "%~1"=="no" set "COMPARE_CHECKPOINTS=no" & shift
 call :collect_caption_source_keys %*
 goto :collect_caption_source_keys_done
 
 :collect_caption_source_keys
+shift
+shift
+shift
+shift
+if /I "%~1"=="yes" (
+    set "COMPARE_CHECKPOINTS=yes"
+    shift
+) else if /I "%~1"=="no" (
+    set "COMPARE_CHECKPOINTS=no"
+    shift
+)
+:collect_caption_source_keys_loop
 if "%~1"=="" exit /b 0
 if /I "%~1"=="--caption_source_keys" (
     shift
@@ -37,7 +43,7 @@ if /I "%~1"=="--caption_source_keys" (
 )
 set "CAPTION_SOURCE_KEYS=!CAPTION_SOURCE_KEYS! %~1"
 shift
-goto collect_caption_source_keys
+goto collect_caption_source_keys_loop
 
 :collect_caption_source_keys_done
 if defined CAPTION_SOURCE_KEYS (
@@ -79,13 +85,17 @@ REM The output dir name stays the same for LLM data so evaluate_metrics.py still
 REM caption_source.txt records which file the samples actually came from.
 set REAL_CAPTIONS_JSON=%DATA_PATH%.json
 if /I "%TYPE%"=="llm" set REAL_CAPTIONS_JSON=%TEST_DATA%
+set "CAPTION_SCORE_FLAG="
+if /I "%TYPE%"=="llm" set "CAPTION_SCORE_FLAG=--no_caption_score"
 set REAL_CAPTIONS_DIR=samples-from-real-%DATA%-captions
-python evaluate_caption_adherence.py --model_path %MODEL_PATH% --save_as_json --json %REAL_CAPTIONS_JSON% --output_dir %REAL_CAPTIONS_DIR% --game %GAME% %DESCRIBE_ABSENCE_FLAG% %CAPTION_SOURCE_KEYS_ARG%
+python evaluate_caption_adherence.py --model_path %MODEL_PATH% --save_as_json --json %REAL_CAPTIONS_JSON% --output_dir %REAL_CAPTIONS_DIR% --game %GAME% %DESCRIBE_ABSENCE_FLAG% %CAPTION_SCORE_FLAG% %CAPTION_SOURCE_KEYS_ARG%
 if exist "%MODEL_PATH%\%REAL_CAPTIONS_DIR%" (
     > "%MODEL_PATH%\%REAL_CAPTIONS_DIR%\caption_source.txt" echo Samples generated from captions in: %REAL_CAPTIONS_JSON%
     if defined CAPTION_SOURCE_KEYS >> "%MODEL_PATH%\%REAL_CAPTIONS_DIR%\caption_source.txt" echo Caption source keys: !CAPTION_SOURCE_KEYS:~1!
 )
 if /I "%COMPARE_CHECKPOINTS%"=="yes" (
-    python evaluate_caption_adherence.py --model_path %MODEL_PATH% --save_as_json --json %DATA_PATH%.json --compare_checkpoints --game %GAME% %DESCRIBE_ABSENCE_FLAG%
-    python evaluate_caption_adherence.py --model_path %MODEL_PATH% --save_as_json --json %TEST_DATA% --compare_checkpoints --game %GAME% %DESCRIBE_ABSENCE_FLAG%
+    if /I not "%TYPE%"=="llm" (
+        python evaluate_caption_adherence.py --model_path %MODEL_PATH% --save_as_json --json %DATA_PATH%.json --compare_checkpoints --game %GAME% %DESCRIBE_ABSENCE_FLAG% %CAPTION_SOURCE_KEYS_ARG%
+    )
+    python evaluate_caption_adherence.py --model_path %MODEL_PATH% --save_as_json --json %TEST_DATA% --compare_checkpoints --game %GAME% %DESCRIBE_ABSENCE_FLAG% %CAPTION_SCORE_FLAG% %CAPTION_SOURCE_KEYS_ARG%
 )

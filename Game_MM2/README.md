@@ -61,6 +61,29 @@ train-diffusion.bat 0 MM2 regular MM2 MLM
 
 ## LLM-Generated Captions
 
+### Checkpoint selection and performance
+
+Choose the batch file's caption type to match the training data: `regular`, `absence`,
+and `negative` use deterministic caption adherence on the validation set to select the
+best model; `llm` uses validation loss instead. LLM postprocessing skips rule-based
+caption adherence and uses the requested caption source keys. Specify those keys unless
+the LLM text itself is in the `caption` field. CLIP scores are tracked separately and do
+not select the checkpoint.
+
+For direct `train_diffusion.py` runs, explicitly use `--best_model_criterion caption_score`
+for deterministic captions or `--best_model_criterion val_loss` for LLM captions. With
+no explicit criterion, conditional runs with validation and no `--caption_source_keys`
+default to caption adherence; keyed-source and unconditional runs default to loss.
+Caption scoring is automatically enabled for `caption_score`. Early stopping, if enabled,
+uses the chosen criterion. Do not enable `--plot_validation_caption_score` for LLM text;
+`--plot_clip_score` independently tracks CLIP similarity.
+
+The output directory loads `checkpoint-best` by default. `best_model_info.json` records
+its zero-based epoch, criterion, and metrics at that epoch. Use `checkpoint-last` inside
+the output directory as `--model_path` to load the last completed model instead. On
+resuming an older run without compatible selection metadata, best tracking restarts at
+the next validation.
+
 Though models can be trained with the deterministic captions, we can also make more complex captions with the aide of LLMs.
 The process of assigning captions to scenes using LLMs is similar to what is possible with Mega Man Maker scenes,
 as described [HERE](../Game_MMLV/README.md). Here is how you would assign captions to Mario Maker 2 scenes

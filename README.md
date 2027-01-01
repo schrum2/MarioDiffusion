@@ -47,24 +47,6 @@ pip install -r requirements.txt
 ```
 **NOTE:** Our code was developed on Windows machines using NVIDIA GPUs with CUDA support, and this requirements file will try to install PyTorch with CUDA 12.6 support. If this does not work, then you can install [PyTorch](https://pytorch.org/) on your own. Although it will be slower, we suspect that inference using pre-trained models will work even without CUDA support, though training models will likely be too slow to be feasible. 
 
-## Diffusion checkpoints and validation
-
-`train_diffusion.py` selects `checkpoint-best` by validation loss by default. To select by
-rule-based caption adherence instead, use `--best_model_criterion caption_score` with
-`--text_conditional --plot_validation_caption_score` and a validation dataset. Early stopping,
-when enabled, uses the same criterion and patience measured in epochs. Caption adherence is
-intended for rule-based captions; for LLM captions omit `--plot_validation_caption_score`.
-`--plot_clip_score` can independently track text-image and source-scene-image CLIP similarity
-on the validation set, but does not choose the best checkpoint.
-
-The output directory's final pipeline contains the best model when one was selected.
-`best_model_info.json` records its zero-based epoch, selection criterion, and metrics at that
-epoch; the best values of individual metrics seen up to that point may come from different
-epochs. To load the
-last completed model instead, pass `checkpoint-last` inside the output directory as
-`--model_path`. Numbered checkpoints remain available. On resuming an older run without
-compatible selection metadata, best-model tracking restarts at the next validation.
-
 ## Details on different games
 
 After setting up the repo with the instructions above, follow one of the links below for more details about whatever game you are interested in.

@@ -1,6 +1,14 @@
 import math
 
 
+def resolve_best_model_criterion(criterion, text_conditional, caption_source_keys, val_json):
+    if criterion is not None:
+        return criterion
+    if text_conditional and val_json and not caption_source_keys:
+        return "caption_score"
+    return "val_loss"
+
+
 def validate_best_model_criterion(criterion, text_conditional, plot_caption_score, val_json):
     if criterion not in ("val_loss", "caption_score"):
         raise ValueError(f"Unknown best model criterion: {criterion}")

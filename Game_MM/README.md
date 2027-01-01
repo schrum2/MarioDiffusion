@@ -47,6 +47,15 @@ can be replaced with MM-Full to use the full tileset data instead.
 
 ## Complete training and evaluation sequence
 
+For deterministic captions, the batch file selects `checkpoint-best` by validation
+caption adherence. Direct conditional `train_diffusion.py` runs with a validation set and
+the ordinary `caption` field do the same; use `--best_model_criterion val_loss` to select
+by loss instead. Early stopping, if enabled, uses the selected criterion.
+
+The output directory loads the best model by default. `best_model_info.json` records its
+zero-based epoch, criterion, and validation metrics at that epoch. Use `checkpoint-last`
+inside the output directory as `--model_path` to load the last completed model instead.
+
 To train a text conditional diffusion model for the Mega Man tileset workflow, you should go to the batch directory first. The same commands work for both `MM-Simple` and `MM-Full`; simply swap the game argument to use the desired tileset.
 ```
 cd batch
@@ -196,13 +205,13 @@ python split_data.py --json_file Game_MM\DATA\MM-Full_LevelsAndCaptions-llm.json
 ```
 Once these datasets are made, you can train diffusion models with them. Note that training an MLM text embedding model would not make sense for these datasets. A pre-trained text encoder capable of handling arbitrary sentences should be used. This example uses CLIP, assuming that the training samples have been assigned captions from both `gemma4:12b` and `qwen3.5:9b`:
 ```
-python train_diffusion.py --save_image_epochs 20 --text_conditional --output_dir MM-Full-MM-Full-conditional-CLIP-single-llm-captions5-seed0 --num_epochs 500 --json Game_MM/DATA/MM-Full_LevelsAndCaptions-llm-train.json --val_json Game_MM/DATA/MM-Full_LevelsAndCaptions-llm-validate.json --plot_validation_caption_score --seed 0 --game MM-Full --pretrained_language_model "sentence-transformers/clip-ViT-L-14" --captions_per_key 5 --caption_source_keys gemma4:12b_captions qwen3.5:9b_captions
+python train_diffusion.py --save_image_epochs 20 --text_conditional --output_dir MM-Full-MM-Full-conditional-CLIP-single-llm-captions5-seed0 --num_epochs 500 --json Game_MM/DATA/MM-Full_LevelsAndCaptions-llm-train.json --val_json Game_MM/DATA/MM-Full_LevelsAndCaptions-llm-validate.json --best_model_criterion val_loss --plot_clip_score --seed 0 --game MM-Full --pretrained_language_model "sentence-transformers/clip-ViT-L-14" --captions_per_key 5 --caption_source_keys gemma4:12b_captions qwen3.5:9b_captions
 ```
 However, this can also be accomplished using the `train-diffusion.bat` batch file:
 ```
 train-diffusion.bat 0 MM-Full llm MM-Full CLIP single none 0 500 5 yes yes gemma4:12b_captions qwen3.5:9b_captions
 ```
-This command also runs the script for evaluating caption adherence, though regular caption adherence score doesn't really make sense in the context of LLM-generated captions, so other metrics produced by this analysis should be focused on instead. Specifically, the code uses the pretrained VLM CLIP to assess the results in two ways. The image-CLIP score is the result of taking a real game scene that has an LLM-generated caption, and comparing it to a scene generated with the diffusion model using that same caption. Specifically, the images that result from rendering the game scenes are embedded into vectors using CLIP, and the two vectors are compared in terms of cosine similarity, so that higher values closer to 1.0 indicate a high degree of similarity. We also use a text-CLIP score that is the result of embedding the caption text as a vector, and comparing that vector to the embedding vector of the model-generated image, also using cosine similarity. Approaches like this are fairly standard in analyzing AI-generated images, but need to be used with caution in this domain, as CLIP was primarily trained on real-world images rather than video game level scenes. The quality of the captions themselves is also important to take into consideration.
+This command uses validation loss to select the best checkpoint and skips rule-based caption adherence for LLM captions. It also runs the evaluation script using the requested caption sources. Specifically, the code uses the pretrained VLM CLIP to assess the results in two ways. The image-CLIP score is the result of taking a real game scene that has an LLM-generated caption, and comparing it to a scene generated with the diffusion model using that same caption. Specifically, the images that result from rendering the game scenes are embedded into vectors using CLIP, and the two vectors are compared in terms of cosine similarity, so that higher values closer to 1.0 indicate a high degree of similarity. We also use a text-CLIP score that is the result of embedding the caption text as a vector, and comparing that vector to the embedding vector of the model-generated image, also using cosine similarity. Approaches like this are fairly standard in analyzing AI-generated images, but need to be used with caution in this domain, as CLIP was primarily trained on real-world images rather than video game level scenes. The quality of the captions themselves is also important to take into consideration.
 
 In fact, to get a sense of how good CLIP thinks the LLM generated captions are, you can use a command like this:
 ```

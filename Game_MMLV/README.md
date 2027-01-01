@@ -76,6 +76,29 @@ This is a good starting point before generating LLM-based captions for level sce
 
 ## LLM-Generated Captions
 
+### Checkpoint selection and performance
+
+Choose the batch file's caption type to match the training data: `regular`, `absence`,
+and `negative` use deterministic caption adherence on the validation set to select the
+best model; `llm` uses validation loss instead. LLM postprocessing skips rule-based
+caption adherence and uses the requested caption source keys. Specify those keys unless
+the LLM text itself is in the `caption` field. CLIP scores are tracked separately and do
+not select the checkpoint.
+
+For direct `train_diffusion.py` runs, explicitly use `--best_model_criterion caption_score`
+for deterministic captions or `--best_model_criterion val_loss` for LLM captions. With
+no explicit criterion, conditional runs with validation and no `--caption_source_keys`
+default to caption adherence; keyed-source and unconditional runs default to loss.
+Caption scoring is automatically enabled for `caption_score`. Early stopping, if enabled,
+uses the chosen criterion. Do not enable `--plot_validation_caption_score` for LLM text;
+`--plot_clip_score` independently tracks CLIP similarity.
+
+The output directory loads `checkpoint-best` by default. `best_model_info.json` records
+its zero-based epoch, criterion, and metrics at that epoch. Use `checkpoint-last` inside
+the output directory as `--model_path` to load the last completed model instead. On
+resuming an older run without compatible selection metadata, best tracking restarts at
+the next validation.
+
 The [README](../Game_MM/README.md) for the `MM-Simple` and `MM-Full` tilesets already discusses
 the assigning of LLM-based captions to a dataset, and the procedure is essentially the same
 with the MMLV levels. Here is how you would assign captions from `qwen3.5:9b`:
