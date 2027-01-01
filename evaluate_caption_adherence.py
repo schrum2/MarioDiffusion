@@ -825,8 +825,7 @@ def expand_caption_items(data, caption_source_keys=None):
                 "metadata": {
                     "caption": caption,
                     "caption_source_key": ("rule_based_caption" if entry.get("rule_based_caption")
-                                           else "caption" if entry.get("caption")
-                                           else "deterministic_captions"),
+                                           else "caption"),
                     "caption_index": 0,
                     "source_index": idx,
                     "source_id": source_name,

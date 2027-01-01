@@ -13,10 +13,10 @@ COMMAND LINE: python split_data.py --json_file SMB1_LevelsAndCaptions-regular-te
 """
 
 # Keys holding rule-based captions: "rule_based_caption" is the shared key, while "caption"
-# and "deterministic_captions" are legacy formats. These are the only captions
+# supports legacy Game_Mario datasets. These are the only captions
 # worded from the fixed topic vocabulary, so they are the only ones coverage can be checked
 # against; captions under any other key come from an LLM, which words scenes freely.
-DETERMINISTIC_CAPTION_KEYS = ("rule_based_caption", "caption", "deterministic_captions")
+DETERMINISTIC_CAPTION_KEYS = ("rule_based_caption", "caption")
 
 
 def caption_text(entry, caption_key):

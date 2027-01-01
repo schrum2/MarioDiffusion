@@ -889,13 +889,8 @@ def assign_caption(scene, id_to_char, char_names, ground_chars=None,
     return (caption, details) if return_details else caption
 
 
-def generate_captions(dataset_path, tileset_path, output_path,
-                      caption_mode="legacy", caption_key="rule_based_caption",
-                      include_metadata=False):
-    """Write a deterministic caption for every scene.
-
-    "legacy" stores it in the "caption" field; "keyed" stores it under
-    caption_key. Either way every other input attribute is copied through.
+def generate_captions(dataset_path, tileset_path, output_path, include_metadata=False):
+    """Write a rule-based caption for every scene, preserving other attributes.
     include_metadata prepends the style, theme, difficulty and tags, none of which
     show up in the tiles.
     """
@@ -923,17 +918,13 @@ def generate_captions(dataset_path, tileset_path, output_path,
                                  solid_chars=solid_chars, loose_chars=loose_chars)
         entry = dict(item) if is_dict else {}  # copy all input attributes so metadata/other sources carry through
         entry["scene"] = scene
-        if caption_mode == "keyed":
-            entry[caption_key] = caption if caption_key == "rule_based_caption" else [caption]
-        else:
-            entry["caption"] = caption
+        entry["rule_based_caption"] = caption
         captioned.append(entry)
 
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(captioned, f, indent=2, ensure_ascii=False)
 
-    dest = f'"{caption_key}" field' if caption_mode == "keyed" else '"caption" field'
-    print(f"Captioned {len(captioned)} scenes into the {dest} -> {output_path}")
+    print(f"Captioned {len(captioned)} scenes into the rule_based_caption field -> {output_path}")
 
 
 if __name__ == "__main__":
@@ -941,22 +932,6 @@ if __name__ == "__main__":
     parser.add_argument("--dataset", required=True, help="Input dataset JSON.")
     parser.add_argument("--tileset", required=True, help="Tileset JSON (e.g. mm2_tileset_we.json); names are read from its tile tags.")
     parser.add_argument("--output", required=True, help="Output captioned JSON.")
-    parser.add_argument(
-        "--caption-mode",
-        choices=["legacy", "keyed"],
-        default="legacy",
-        help=(
-            "Output schema. 'legacy' (default) writes the single 'caption' field. 'keyed' "
-            "writes a string under rule_based_caption (or a one-element list for another --caption-key), so a scene can carry "
-            "captions from several sources at once. Both modes copy all other input attributes "
-            "(metadata and captions from other sources) to the output."
-        ),
-    )
-    parser.add_argument(
-        "--caption-key",
-        default="rule_based_caption",
-        help="Key for the rule-based caption when --caption-mode keyed. Default: rule_based_caption",
-    )
     parser.add_argument(
         "--include-metadata",
         action="store_true",
@@ -971,6 +946,4 @@ if __name__ == "__main__":
         print(f"Error: tileset not found: {args.tileset}")
         sys.exit(1)
 
-    generate_captions(args.dataset, args.tileset, args.output,
-                      caption_mode=args.caption_mode, caption_key=args.caption_key,
-                      include_metadata=args.include_metadata)
+    generate_captions(args.dataset, args.tileset, args.output, include_metadata=args.include_metadata)

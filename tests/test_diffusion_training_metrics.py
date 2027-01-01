@@ -16,7 +16,6 @@ class TrainingMetricTests(unittest.TestCase):
         self.assertEqual(resolve_best_model_criterion(None, False, None, "val.json"), "val_loss")
         self.assertEqual(resolve_best_model_criterion(None, True, None, None), "val_loss")
         self.assertEqual(resolve_best_model_criterion("val_loss", True, None, "val.json"), "val_loss")
-        self.assertEqual(resolve_best_model_criterion("caption_score", True, ["deterministic_captions"], "val.json"), "caption_score")
 
     def test_selected_metric_controls_best_model(self):
         self.assertTrue(metric_improved("val_loss", 0.5, -0.8, 0.6, 0.9))
@@ -29,6 +28,9 @@ class TrainingMetricTests(unittest.TestCase):
         self.assertEqual(configure(None, True, None, "val.json", False, True),
                          ("caption_score", True, True))
         self.assertEqual(configure(None, True, ["llm_captions"], "val.json", False, True),
+                         ("val_loss", True, True))
+        self.assertEqual(configure(None, True, ["llm_captions"], "val.json", False, True,
+                                   False),
                          ("val_loss", False, True))
         self.assertEqual(configure(None, True, ["llm_captions"], "val.json", False, True,
                                    True),
@@ -50,10 +52,10 @@ class TrainingMetricTests(unittest.TestCase):
         for args in (
             ("caption_score", True, None, None, False, True),
             (None, True, None, None, True, True),
-            (None, True, ["llm_captions"], "val.json", True, True),
             ("caption_score", True, ["llm_captions"], "val.json", False, True),
             ("caption_score", True, ["llm_captions"], "val.json", False, True,
              True),
+            (None, True, ["llm_captions"], "val.json", True, True, False),
             (None, True, None, "val.json", False, False),
             ("caption_score", False, None, "val.json", False, True),
         ):

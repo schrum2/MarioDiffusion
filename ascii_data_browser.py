@@ -1131,7 +1131,7 @@ class TileViewer(tk.Tk):
             loose_chars = get_loose_chars(self.tileset_path)
             # Only if the stored caption has it, so the two still match.
             meta = metadata_phrases(sample)
-            if not (meta and str(sample.get('caption', '')).startswith(meta[0])):
+            if not (meta and str(sample.get('rule_based_caption', sample.get('caption', ''))).startswith(meta[0])):
                 meta = []
             caption, details = mm2_assign_caption(
                 sample['scene'], self.id_to_char, char_names, ground_chars,
@@ -1139,11 +1139,11 @@ class TileViewer(tk.Tk):
                 block_chars=block_chars, solid_chars=solid_chars, loose_chars=loose_chars
             )
 
-        sample['caption'] = caption
+        sample['rule_based_caption'] = caption
         sample['captions'] = [caption]
         sample['details'] = details
         # jump the dropdown to the new caption
-        self.attr_var.set('caption')
+        self.attr_var.set('rule_based_caption')
         self.current_caption_idx = 0
         print(f"New caption: {caption}")
         print(details)

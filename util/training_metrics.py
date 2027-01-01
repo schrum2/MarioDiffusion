@@ -2,7 +2,7 @@ import math
 
 
 def resolve_best_model_criterion(criterion, text_conditional, caption_source_keys, val_json,
-                                 include_rule_based_caption=False):
+                                 include_rule_based_caption=True):
     """AI-generated: Resolve the explicit criterion or the caption-mode default."""
     if criterion is not None:
         return criterion
@@ -32,7 +32,7 @@ def metric_improved(criterion, val_loss, caption_score, best_val_loss, best_capt
 
 def configure_validation_metrics(criterion, text_conditional, caption_source_keys, val_json,
                                  plot_caption_score, use_clip_score,
-                                 include_rule_based_caption=False):
+                                 include_rule_based_caption=True):
     """AI-generated: Resolve and validate the metrics required for a training run."""
     has_llm_sources = bool(caption_source_keys)
     has_deterministic_source = include_rule_based_caption or not has_llm_sources

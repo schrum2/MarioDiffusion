@@ -408,15 +408,9 @@ def process_scene_segments(scene, segment_width, prompt, id_to_char, char_to_id,
 
 
 def deterministic_caption(entry):
-    """An entry's deterministic caption from either --caption-mode, or None."""
-    caption = entry.get("rule_based_caption")
-    if isinstance(caption, str) and caption:
-        return caption
-    keyed = entry.get("deterministic_captions")
-    if isinstance(keyed, list) and keyed:
-        return keyed[0]
-    caption = entry.get("caption")
-    return caption if isinstance(caption, str) and caption else None
+    """Return an entry's rule-based caption, if present."""
+    from util.caption_sources import rule_based_caption
+    return rule_based_caption(entry) or None
 
 
 def _recaption_flags(caption):

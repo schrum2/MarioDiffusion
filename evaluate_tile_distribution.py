@@ -224,7 +224,8 @@ def load_captions_from_json(json_path):
     """Load caption strings from a dataset JSON file (list of dicts with a 'caption' key)."""
     with open(json_path, 'r', encoding='utf-8') as f:
         data = json.load(f)
-    return [entry["caption"] for entry in data if isinstance(entry, dict) and "caption" in entry]
+    return [entry.get("rule_based_caption", entry.get("caption")) for entry in data
+            if isinstance(entry, dict) and (entry.get("rule_based_caption") or entry.get("caption"))]
 
 
 def load_scenes_from_json(json_path):

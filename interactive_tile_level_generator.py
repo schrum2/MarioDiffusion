@@ -656,7 +656,7 @@ class CaptionBuilder(ParentBuilder):
 
                 phrases_set = set()
                 for item in dataset:
-                    phrases = item['caption'].split('.')
+                    phrases = item.get('rule_based_caption', item.get('caption', '')).split('.')
                     phrases_set.update(phrase.strip() for phrase in phrases if phrase.strip())
                     if self.automatic_absence_caption.get():
                         self.update_absence_caption_entry()

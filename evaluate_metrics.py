@@ -10,6 +10,7 @@ from util.metrics import (
     calculate_phrase_metrics,
 )
 from captions.caption_match import TOPIC_KEYWORDS
+from util.caption_sources import rule_based_caption
 
 def real_data():
     real_levels_file_path = "Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular.json"
@@ -67,7 +68,7 @@ def evaluate_all_levels(json_file_path, output_file, game, key, debug):
         # Strip the prompts, scenes, and generated captions from the current all_levels.json
         prompts = [entry["prompt"] for entry in data if "prompt" in entry]
         levels = [entry["scene"] for entry in data if "scene" in entry]
-        captions = [entry["caption"] for entry in data if "caption" in entry]
+        captions = [caption for entry in data if (caption := rule_based_caption(entry))]
 
         #print(f"Found {len(prompts)} prompts, {len(levels)} generated levels, and {len(captions)} generated captions.")
 

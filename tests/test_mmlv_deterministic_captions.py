@@ -46,25 +46,21 @@ class MMLVDeterministicCaptionTests(unittest.TestCase):
         scene[-1] = [self.char_to_id["#"]] * 16
         self.assertEqual(self.caption(scene), "full floor.")
 
-    def test_dataset_modes_and_compatibility(self):
-        entries = [{"scene": self.scene(), "deterministic_captions": [""],
+    def test_dataset_preserves_other_sources(self):
+        entries = [{"scene": self.scene(), "rule_based_caption": "",
                     "other_captions": ["preserved"]}]
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "output.json"
-            for mode in ("keyed", "legacy"):
-                with self.subTest(mode=mode):
-                    save_level_data(entries, TILESET, output, caption_mode=mode,
-                                    caption_key="deterministic_captions")
-                    result = json.loads(output.read_text())
-                    key = "deterministic_captions" if mode == "keyed" else "caption"
-                    self.assertEqual(result[0][key], ["no floor."] if mode == "keyed" else "no floor.")
-                    self.assertEqual(result[0]["other_captions"], ["preserved"])
-                    self.assertEqual(result[0]["caption_version"], CAPTIONER_VERSION)
+            save_level_data(entries, TILESET, output)
+            result = json.loads(output.read_text())
+            self.assertEqual(result[0]["rule_based_caption"], "no floor.")
+            self.assertEqual(result[0]["other_captions"], ["preserved"])
+            self.assertEqual(result[0]["caption_version"], CAPTIONER_VERSION)
 
     def test_keyed_default_is_single_rule_based_caption(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "output.json"
-            save_level_data([{"scene": self.scene()}], TILESET, output, caption_mode="keyed")
+            save_level_data([{"scene": self.scene()}], TILESET, output)
             entry = json.loads(output.read_text())[0]
         self.assertEqual(entry["rule_based_caption"], "no floor.")
         self.assertEqual(check_dataset([entry], TILESET, sample=0)["captions"], 1)
@@ -74,7 +70,7 @@ class MMLVDeterministicCaptionTests(unittest.TestCase):
         scene[5][5] = self.char_to_id["T"]
         caption = self.caption(scene, locations=False, absence=True)
         self.assertIn("no floor.", caption)
-        report = check_dataset([{"scene": scene, "deterministic_captions": [caption]}],
+        report = check_dataset([{"scene": scene, "rule_based_caption": caption}],
                                TILESET, sample=0)
         self.assertEqual(report["status"], "compatible")
 
@@ -84,16 +80,15 @@ class MMLVDeterministicCaptionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "input.json"
             output = Path(directory) / "output.json"
-            source.write_text(json.dumps([{"scene": scene, "deterministic_captions": [""]},
+            source.write_text(json.dumps([{"scene": scene, "rule_based_caption": ""},
                                           {"scene": self.scene()}]))
             subprocess.run([sys.executable, str(ROOT / "MMLV_create_ascii_captions.py"),
                             "--dataset", str(source), "--tileset", str(TILESET),
-                            "--output", str(output), "--caption-mode", "keyed",
-                            "--caption-key", "deterministic_captions"], check=True, cwd=ROOT,
+                            "--output", str(output)], check=True, cwd=ROOT,
                            capture_output=True, text=True)
             result = json.loads(output.read_text())
-            self.assertIn("teleporter", result[0]["deterministic_captions"][0])
-            self.assertEqual(result[1]["deterministic_captions"], ["no floor."])
+            self.assertIn("teleporter", result[0]["rule_based_caption"])
+            self.assertEqual(result[1]["rule_based_caption"], "no floor.")
 
 
 if __name__ == "__main__":

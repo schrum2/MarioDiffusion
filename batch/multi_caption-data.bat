@@ -12,7 +12,7 @@ cd ..
 python create_megaman_json_data.py --output datasets\\MM_Levels.json --scan_mode path --limit 1000
 
 REM rule_based_caption
-python MM_create_ascii_captions.py --dataset datasets\\MM_Levels.json --tileset datasets\\MM.json --output datasets\\MM_LevelsAndCaptions-multi.json --caption-mode keyed
+python MM_create_ascii_captions.py --dataset datasets\\MM_Levels.json --tileset datasets\\MM.json --output datasets\\MM_LevelsAndCaptions-multi.json
 
 REM local inference
 python llm_ascii_to_caption.py --levels datasets\\MM_LevelsAndCaptions-multi.json --tileset datasets\\MM.json --output datasets\\MM_LevelsAndCaptions-multi.json --llm ollama --model qwen3.6:27b

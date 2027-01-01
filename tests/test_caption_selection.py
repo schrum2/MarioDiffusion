@@ -1,5 +1,6 @@
 import importlib.util
 import unittest
+from unittest.mock import patch
 
 
 if importlib.util.find_spec("torch"):
@@ -21,7 +22,6 @@ class CaptionSelectionTests(unittest.TestCase):
             mode="text",
             augment=True,
             caption_source_keys=["qwen_captions", "gemma_captions"],
-            include_rule_based_caption=True,
             captions_per_key=2,
         )
 
@@ -42,6 +42,18 @@ class CaptionSelectionTests(unittest.TestCase):
 
         self.assertEqual(dataset[0], caption)
 
+    def test_rule_based_training_shuffles_each_access_for_new_and_legacy_fields(self):
+        for key in ("rule_based_caption", "caption"):
+            dataset = LevelDataset(
+                data_as_list=[{"scene": [[0]], key: "first. second. third."}],
+                shuffle=True, mode="text", augment=True,
+            )
+            with self.subTest(key=key), patch("level_dataset.random.shuffle",
+                                            side_effect=lambda phrases: phrases.reverse()) as shuffle:
+                self.assertEqual(dataset[0], "third. second. first.")
+                self.assertEqual(dataset[0], "third. second. first.")
+                self.assertEqual(shuffle.call_count, 2)
+
     def test_negative_prompt_uses_rule_based_caption(self):
         dataset = LevelDataset(
             data_as_list=[{"scene": [[0]], "rule_based_caption": "a floor."}],
@@ -55,10 +67,10 @@ class CaptionSelectionTests(unittest.TestCase):
         sample = {"scene": [[0]], "rule_based_caption": "rule.",
                   "llm_captions": ["LLM."]}
         mixed = LevelDataset(data_as_list=[dict(sample)], shuffle=False, mode="text",
-                             augment=False, caption_source_keys=["llm_captions"],
-                             include_rule_based_caption=True)
+                             augment=False, caption_source_keys=["llm_captions"])
         llm = LevelDataset(data_as_list=[dict(sample)], shuffle=False, mode="text",
-                           augment=False, caption_source_keys=["llm_captions"])
+                           augment=False, caption_source_keys=["llm_captions"],
+                           include_rule_based_caption=False)
         self.assertEqual(mixed[0], "rule.")
         self.assertEqual(llm[0], "LLM.")
 

@@ -975,23 +975,18 @@ def analyze_floor(scene, wall_ids, describe_absence, floor_row=FLOOR, ladder_ids
     return describe_floor_occupancy(occupancy, describe_absence)
 
 
-def generate_captions(dataset_path, tileset_path, output_path, describe_locations=True, describe_absence=False,
-                      caption_mode="legacy", caption_key="rule_based_caption"):
+def generate_captions(dataset_path, tileset_path, output_path, describe_locations=True, describe_absence=False):
     """Processes the dataset and generates captions for each level scene."""
     # Load dataset
     with open(dataset_path, "r") as f:
         dataset = json.load(f)
-    save_level_data(dataset, tileset_path, output_path, describe_locations, describe_absence,
-                    caption_mode=caption_mode, caption_key=caption_key)
+    save_level_data(dataset, tileset_path, output_path, describe_locations, describe_absence)
     print(f"Captioned dataset saved to {output_path}")
 
-def save_level_data(dataset, tileset_path, output_path, describe_locations=True, describe_absence=False,
-                    caption_mode="legacy", caption_key="rule_based_caption"):
-    """Add a deterministic caption to every scene.
+def save_level_data(dataset, tileset_path, output_path, describe_locations=True, describe_absence=False):
+    """Add a rule-based caption to every scene.
 
-    "keyed" stores it under caption_key (default "rule_based_caption"), so a scene can
-    carry captions from several sources at once;
-    "legacy" stores it in the single "caption" string. Either way every other input attribute
+    Every other input attribute
     is copied through, so a dataset that already carries metadata or LLM captions accumulates
     sources rather than being replaced. Each entry also records the captioner's version
     (CAPTION_VERSION_KEY), on the entry rather than beside the file so it survives splitting,
@@ -1017,10 +1012,7 @@ def save_level_data(dataset, tileset_path, output_path, describe_locations=True,
         # through; only the scene/caption fields below are (re)written.
         entry = dict(combined_scene) if is_dict else {}
         entry["scene"] = scene
-        if caption_mode == "keyed":
-            entry[caption_key] = caption if caption_key == "rule_based_caption" else [caption]
-        else:
-            entry["caption"] = caption
+        entry["rule_based_caption"] = caption
         entry[CAPTION_VERSION_KEY] = CAPTIONER_VERSION
         captioned_dataset.append(entry)
 
@@ -1517,12 +1509,6 @@ if __name__ == "__main__":
                         help="Leave the coarse position (\"at left\") off the phrases that carry one, "
                              "such as platforms, block clusters and breakable blocks. Positions are "
                              "included by default.")
-    parser.add_argument("--caption-mode", choices=["legacy", "keyed"], default="legacy",
-                        help="Output schema. 'legacy' (default) writes the single 'caption' field. 'keyed' writes a string "
-                             "under rule_based_caption (or a one-element list for another --caption-key). Both "
-                             "modes copy all other input attributes (metadata and captions from other sources) to the output.")
-    parser.add_argument("--caption-key", default="rule_based_caption",
-                        help="Key for the rule-based caption when --caption-mode keyed. Default: rule_based_caption")
     global args
     args = parser.parse_args()
 
@@ -1534,5 +1520,4 @@ if __name__ == "__main__":
         print("Error: One or more input files do not exist.")
         sys.exit(1)
 
-    generate_captions(dataset_file, tileset_file, output_file, args.describe_locations, args.describe_absence,
-                      caption_mode=args.caption_mode, caption_key=args.caption_key)
+    generate_captions(dataset_file, tileset_file, output_file, args.describe_locations, args.describe_absence)

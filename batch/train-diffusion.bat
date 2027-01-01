@@ -137,7 +137,7 @@ for %%A in (%*) do (
     set "ARG_VALUE=%%~A"
     if !ARG_INDEX! GTR 9 (
         REM SET /A accepts undefined variable names as zero, so it cannot distinguish
-        REM a source key such as deterministic_captions from an integer here.
+        REM a source key such as qwen_captions from an integer here.
         set "ARG_IS_INT=1"
         for /f "delims=-0123456789" %%N in ("!ARG_VALUE!") do set "ARG_IS_INT="
         if !ARG_INDEX! EQU 10 (
@@ -189,11 +189,8 @@ if defined NUM_CAPTIONS (
 if defined CAPTION_SOURCE_KEYS (
     set "CAPTION_SOURCE_KEYS_ARG=--caption_source_keys !CAPTION_SOURCE_KEYS:~1!"
 )
-if /I "%TYPE%"=="mixed" set "RULE_BASED_FLAG=--include_rule_based_caption"
+if /I "%TYPE%"=="llm" set "RULE_BASED_FLAG=--llm_only"
 if defined NUM_CAPTIONS (
-    if /I "%TYPE%"=="regular" set "RULE_BASED_FLAG=--include_rule_based_caption"
-    if /I "%TYPE%"=="absence" set "RULE_BASED_FLAG=--include_rule_based_caption"
-    if /I "%TYPE%"=="negative" set "RULE_BASED_FLAG=--include_rule_based_caption"
     if /I "%TYPE%"=="none" (
         echo Error: num_captions cannot be used with unconditional training.
         exit /b 1

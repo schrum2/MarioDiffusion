@@ -84,7 +84,7 @@ def create_dataloaders(json_path, val_json, tokenizer, data_mode, augment, num_t
                        captions_per_key=None,
                        require_captions=True,
                        bucket_levels=False, num_buckets=5, pad_tile_id=None, unet_factor=1,
-                       num_workers=4, pin_memory=False, include_rule_based_caption=False):
+                       num_workers=4, pin_memory=False, include_rule_based_caption=True):
     """
     Create PyTorch dataloaders for training and validation datasets.
 

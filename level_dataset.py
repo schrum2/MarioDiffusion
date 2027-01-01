@@ -588,7 +588,7 @@ def positive_negative_caption_split(caption, remove_upside_down_pipes, randomize
     return positive_phrases, negative_phrases
 
 class LevelDataset(Dataset):
-    def __init__(self, json_path=None, tokenizer=None, data_as_list=None, shuffle=True, max_length=None, mode="diff_text", augment=True, random_flip=False, limit=-1, num_tiles=common_settings.MARIO_TILE_COUNT, negative_captions=False, block_embeddings=None, multiple_captions=False, caption_source_keys=None, captions_per_key=None, require_captions=True, bucket_levels=False, num_buckets=5, pad_tile_id=None, unet_factor=1, cache_numpy=True, mmap=True, cache_dir=None, include_rule_based_caption=False):
+    def __init__(self, json_path=None, tokenizer=None, data_as_list=None, shuffle=True, max_length=None, mode="diff_text", augment=True, random_flip=False, limit=-1, num_tiles=common_settings.MARIO_TILE_COUNT, negative_captions=False, block_embeddings=None, multiple_captions=False, caption_source_keys=None, captions_per_key=None, require_captions=True, bucket_levels=False, num_buckets=5, pad_tile_id=None, unet_factor=1, cache_numpy=True, mmap=True, cache_dir=None, include_rule_based_caption=True):
         """
             Args:
             json_path (str): Path to JSON file with captions.
@@ -652,9 +652,9 @@ class LevelDataset(Dataset):
         # whose phrases may still be shuffled.
         self.multiple_captions = multiple_captions
         self.caption_source_keys = list(caption_source_keys) if caption_source_keys else None  # list of keys = multi-source mode, None = legacy fields
-        self.include_rule_based_caption = include_rule_based_caption
-        self.select_captions = bool(self.caption_source_keys) or include_rule_based_caption or multiple_captions
-        self.augment = augment and (not self.select_captions or include_rule_based_caption)
+        self.include_rule_based_caption = include_rule_based_caption and not multiple_captions
+        self.select_captions = bool(self.caption_source_keys) or multiple_captions or bool(captions_per_key and self.include_rule_based_caption)
+        self.augment = augment and (not self.select_captions or self.include_rule_based_caption)
         self.random_flip = random_flip and not self.select_captions
         self.num_tiles = num_tiles
         self.negative_captions = negative_captions
@@ -910,7 +910,7 @@ class LevelDataset(Dataset):
             if key.startswith("caption") and key[len("caption"):].isdigit():
                 if isinstance(value, str) and value:
                     options.append(value)  # legacy fields: "caption", "caption1", "caption2", ...
-            elif key != "deterministic_captions" and key.endswith("_captions") and isinstance(value, list):
+            elif key.endswith("_captions") and isinstance(value, list):
                 options.extend(c for c in value if isinstance(c, str) and c)  # keyed "<model>_captions" list
         return options
 
