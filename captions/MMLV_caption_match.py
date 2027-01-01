@@ -120,8 +120,6 @@ def build_phrase_bank(tileset_path=common_settings.MMLV_TILESET):
     for char, names in MOVING_PLATFORM_NAMES.items():
         if char in char_to_id:
             add(names, count_only=True)
-            counted[names[0] + " tile"] = names[0]
-            counted[names[0] + " tiles"] = names[0]
     absences.add(MOVING_PLATFORM_NAMES["M"][1])
 
     if "A" in char_to_id:
@@ -422,9 +420,8 @@ def _recaption_flags(caption):
     """The describe_locations/describe_absence settings a caption was written with, worked out
     from its wording. A caption with no location words reads the same either way."""
     phrases = [p.rstrip(".") for p in split_phrases(caption.lower())]
-    # A lone "no floor" can be the fallback when absence descriptions are disabled.
     return (any(p.endswith(LOCATIONS) for p in phrases),
-            phrases != ["no floor"] and any(p.startswith("no ") for p in phrases))
+            any(p.startswith("no ") for p in phrases))
 
 
 def _recaption_matches(entry, caption, tools):

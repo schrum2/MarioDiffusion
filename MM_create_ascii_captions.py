@@ -1,7 +1,7 @@
 import json
 import sys
 import os
-from captions.util import extract_tileset, describe_quantity, count_caption_phrase, flood_fill, fallback_caption
+from captions.util import extract_tileset, describe_quantity, count_caption_phrase, flood_fill
 
 import util.common_settings as common_settings
 
@@ -772,17 +772,6 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
     loose_block_phrase = count_caption_phrase(scene, wall_ids, "loose block", "loose blocks", describe_absence=describe_absence, exclude=already_accounted)
     add_to_caption(loose_block_phrase, [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row) if t in wall_ids and (r, c) not in already_accounted])
 
-    if not caption.strip():
-        caption, fallback_details = fallback_caption(scene, id_to_char, {"-", "@"}, {
-            "B": ("breakable block", "breakable blocks"),
-            "D": ("door tile", "door tiles"),
-            "M": ("moving platform tile", "moving platform tiles"),
-            "P": ("spawn point", "spawn points"),
-            "t": ("fake block", "fake blocks"),
-            "~": ("water tile", "water tiles"),
-        })
-        if return_details:
-            details.update(fallback_details)
     return (caption.strip(), details) if return_details else caption.strip()
 
 if __name__ == "__main__":

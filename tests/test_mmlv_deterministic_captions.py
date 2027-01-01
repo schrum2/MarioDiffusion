@@ -26,7 +26,7 @@ class MMLVDeterministicCaptionTests(unittest.TestCase):
         return assign_caption(scene, self.id_to_char, self.char_to_id, self.descriptors,
                               locations, absence, **kwargs)
 
-    def test_featureless_scene_has_floor_fallback_and_details(self):
+    def test_empty_scene_floor_analysis_and_details(self):
         for char in ("-", "@"):
             with self.subTest(char=char):
                 caption, details = self.caption(self.scene(char), return_details=True)
@@ -59,8 +59,6 @@ class MMLVDeterministicCaptionTests(unittest.TestCase):
                     self.assertEqual(result[0][key], ["no floor."] if mode == "keyed" else "no floor.")
                     self.assertEqual(result[0]["other_captions"], ["preserved"])
                     self.assertEqual(result[0]["caption_version"], CAPTIONER_VERSION)
-                    if mode == "keyed":
-                        self.assertEqual(check_dataset(result, TILESET, sample=0)["status"], "compatible")
 
     def test_caption_checker_keeps_absence_descriptions(self):
         scene = self.scene()

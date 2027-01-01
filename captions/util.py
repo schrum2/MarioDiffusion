@@ -41,25 +41,6 @@ def describe_quantity(count):
         elif count < 15: return "many"
         else: return "a ton of"
 
-def fallback_caption(scene, id_to_char, empty_chars, tile_names):
-    """Describe tiles omitted by a captioner, or the absence of a floor in an empty scene."""
-    cells = {}
-    for r, row in enumerate(scene):
-        for c, tile in enumerate(row):
-            char = id_to_char[tile]
-            if char not in empty_chars:
-                cells.setdefault(char, []).append((r, c))
-    phrases = []
-    details = {}
-    for char, coords in cells.items():
-        names = tile_names.get(char, (f"tile {char!r}", f"tiles {char!r}"))
-        phrase = f"{describe_quantity(len(coords))} {names[0] if len(coords) == 1 else names[1]}."
-        phrases.append(phrase)
-        details[phrase] = coords
-    if not phrases:
-        return "no floor.", {"no floor.": []}
-    return " ".join(phrases), details
-
 def get_tile_descriptors(tileset):
     """Creates a mapping from tile character to its list of descriptors."""
     result = {char: set(attrs) for char, attrs in tileset["tiles"].items()}

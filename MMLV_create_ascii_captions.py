@@ -11,7 +11,7 @@ import sys
 import os
 from collections import namedtuple
 
-from captions.util import extract_tileset, describe_quantity, count_caption_phrase, flood_fill, fallback_caption
+from captions.util import extract_tileset, describe_quantity, count_caption_phrase, flood_fill
 from Game_MMLV.vglc_to_mmlv import (MULTI_TILE_CHUNKS, SPIKE_ANCHOR_CHARS, SPIKE_CHAR,
                                     find_char_chunks, spike_direction)
 
@@ -21,7 +21,7 @@ import util.common_settings as common_settings
 # Bump this whenever a change is meant to alter the captions. Datasets record it under
 # CAPTION_VERSION_KEY so captions/MMLV_caption_match.py can tell whether a dataset's captions still
 # match the captioner that will describe generated levels.
-CAPTIONER_VERSION = 3
+CAPTIONER_VERSION = 2
 CAPTION_VERSION_KEY = "caption_version"
 
 
@@ -1390,11 +1390,15 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
     else:
         # Nothing near the bottom is standable, so describe the last row as before.
         floor_row = len(scene) - 1
+        empty_scene = all(
+            tile in empty_ids or "null" in tile_descriptors.get(id_to_char[tile], ())
+            for row in scene for tile in row
+        )
         floor_rows = [floor_row]
         floor_phrase = analyze_floor(
             scene,
             wall_ids,
-            describe_absence=describe_absence,
+            describe_absence=describe_absence or empty_scene,
             floor_row=floor_row,
             ladder_ids=ladder_ids
         )
@@ -1430,7 +1434,11 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
 
     # Platforms
     # Count moving platforms
-    moving_plat_lines = find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor="moving", min_run_length=1, require_above_below_not_solid=True, already_accounted=already_accounted, exclude_rows=[ceiling_row] + floor_rows)
+    # Their tile type is sufficient to identify them; requiring empty neighbors missed scene-edge tiles.
+    moving_plat_lines = find_horizontal_lines(
+        scene, id_to_char, tile_descriptors, target_descriptor="moving", min_run_length=1,
+        already_accounted=already_accounted, exclude_rows=[ceiling_row]
+    )
     # Group the runs by the tile they are built from. A run is named after its leftmost
     # tile; runs mixing two kinds of moving block are too rare to be worth splitting.
     by_kind = {}
@@ -1493,24 +1501,12 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
     loose_block_phrase = count_caption_phrase(scene, wall_ids, *LOOSE_BLOCK_NAMES, describe_absence=describe_absence, exclude=already_accounted)
     add_to_caption(loose_block_phrase, [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row) if t in wall_ids and (r, c) not in already_accounted])
 
-    # Features on the last row can be missed by the structure passes.
-    if not caption.strip():
-        water_tiles = [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row)
-                       if t in water_ids]
-        if water_tiles:
-            add_to_caption(" some water.", water_tiles)
-        names = {char: (singular + " tile", singular + " tiles")
-                 for char, (singular, _plural) in MOVING_PLATFORM_NAMES.items()}
-        fallback, fallback_details = fallback_caption(scene, id_to_char, {"-", "@", "~"}, names)
-        if fallback != "no floor." or not caption.strip():
-            for phrase, coords in fallback_details.items():
-                add_to_caption(" " + phrase, coords)
-
     return (caption.strip(), details) if return_details else caption.strip()
 
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Generate captions for Mega Man Maker (MMLV) scenes")
+    # To re-caption a dataset, pass its current file as --dataset and choose a different --output.
     parser.add_argument("--dataset", required=True, help="json with level scenes")
     
     parser.add_argument("--tileset", default=common_settings.MMLV_TILESET, help="Descriptions of individual tile types")

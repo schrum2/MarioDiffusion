@@ -65,9 +65,6 @@ python MMLV_create_ascii_captions.py --dataset Game_MMLV\DATA\MMLV_Levels.json -
 The use of `--caption-key deterministic_captions` stores the captions differently than in `MM-Simple` and `MM-Full` datasets.
 The one deterministic caption is stored in a list under the key `deterministic_captions`, which makes it easier to combine
 with LLM-generated captions.
-To repair an existing captioned dataset, pass it as `--dataset` and write to a different
-`--output` path. This replaces its deterministic captions while preserving other attributes
-and caption sources.
 
 All of the above steps can be carried out by simply executing a single batch file:
 ```

@@ -1104,10 +1104,17 @@ class TileViewer(tk.Tk):
             # previous caption text.
             data = sample.get('data', None)
             megaman_assign_caption = mmlv_assign_caption if config["cli_name"] == "MMLV" else mm_assign_caption
+            caption_kwargs = {
+                "describe_locations": False,
+                "describe_absence": self.describe_absence.get(),
+                "debug": True,
+                "return_details": True,
+            }
+            if config["cli_name"] != "MMLV":
+                caption_kwargs["data"] = data
             caption, details = megaman_assign_caption(
                 sample['scene'], self.id_to_char, self.char_to_id, self.tile_descriptors,
-                describe_locations=False, describe_absence=self.describe_absence.get(),
-                data=data, debug=True, return_details=True
+                **caption_kwargs
             )
         elif config["is_mario"]:
             caption, details = assign_caption(
