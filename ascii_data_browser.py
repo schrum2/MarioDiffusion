@@ -42,8 +42,8 @@ import PIL.ImageTk
 import level_dataset
 import util.common_settings as common_settings
 from util.sampler import SampleOutput, scene_to_ascii
-from captions.MM2_caption_match import assign_caption as mm2_assign_caption
-from captions.MM2_caption_match import get_char_names, get_tile_categories, get_block_chars, get_solid_chars, get_loose_chars, metadata_phrases
+from Game_MM2.MarioMaker_create_ascii_captions import assign_caption as mm2_assign_caption
+from Game_MM2.MarioMaker_create_ascii_captions import get_char_names, get_tile_categories, get_block_chars, get_solid_chars, get_loose_chars, metadata_phrases
 from captions.util import extract_tileset
 from create_ascii_captions import assign_caption
 from LR_create_ascii_captions import assign_caption as lr_assign_caption
@@ -1103,11 +1103,18 @@ class TileViewer(tk.Tk):
             # --direction_captions), instead of parsing it back out of the
             # previous caption text.
             data = sample.get('data', None)
-            megaman_assign_caption = mmlv_assign_caption if self.game.get() == "MMLV" else mm_assign_caption
+            megaman_assign_caption = mmlv_assign_caption if config["cli_name"] == "MMLV" else mm_assign_caption
+            caption_kwargs = {
+                "describe_locations": False,
+                "describe_absence": self.describe_absence.get(),
+                "debug": True,
+                "return_details": True,
+            }
+            if config["cli_name"] != "MMLV":
+                caption_kwargs["data"] = data
             caption, details = megaman_assign_caption(
                 sample['scene'], self.id_to_char, self.char_to_id, self.tile_descriptors,
-                describe_locations=False, describe_absence=self.describe_absence.get(),
-                data=data, debug=True, return_details=True
+                **caption_kwargs
             )
         elif config["is_mario"]:
             caption, details = assign_caption(
