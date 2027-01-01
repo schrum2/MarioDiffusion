@@ -64,7 +64,7 @@ if "%MODEL_PATH%"=="" (
 )
 if "%TYPE%"=="" set TYPE=regular
 set DATA_TYPE=%TYPE%
-if /I "%TYPE%"=="deterministic" set DATA_TYPE=llm
+if /I "%TYPE%"=="deterministic" set DATA_TYPE=regular
 if /I "%TYPE%"=="mixed" set DATA_TYPE=llm
 if /I "%TYPE%"=="deterministic" set "CAPTION_SOURCE_KEYS_ARG=--caption_source_keys deterministic_captions"
 REM Never silently fall back to the rule-based "caption" field for an LLM run.
@@ -84,10 +84,10 @@ set TEST_DATA=%DATA_PATH%-test.json
 REM RandomTest captions have no source scene, so randomize the generated width across the
 REM training width range. --width_range_json supplies that range for models trained before
 REM training_widths.json existed; newer models also carry it in the model directory.
-if /I not "%DATA_TYPE%"=="llm" (
-    python evaluate_caption_adherence.py --model_path %MODEL_PATH% --save_as_json --json %DATA_PREFIX%_RandomTest-%TYPE%.json --output_dir samples-from-random-%DATA%-captions --random_width --width_range_json %DATA_PREFIX%_LevelsAndCaptions-%TYPE%.json --game %GAME% %DESCRIBE_ABSENCE_FLAG%
+if /I not "%DATA_TYPE%"=="llm" if /I not "%TYPE%"=="deterministic" (
+    python evaluate_caption_adherence.py --model_path %MODEL_PATH% --save_as_json --json %DATA_PREFIX%_RandomTest-%DATA_TYPE%.json --output_dir samples-from-random-%DATA%-captions --random_width --width_range_json %DATA_PREFIX%_LevelsAndCaptions-%DATA_TYPE%.json --game %GAME% %DESCRIBE_ABSENCE_FLAG%
     if /I "%COMPARE_CHECKPOINTS%"=="yes" (
-        python evaluate_caption_adherence.py --model_path %MODEL_PATH% --save_as_json --json %DATA_PREFIX%_RandomTest-%TYPE%.json --compare_checkpoints --random_width --width_range_json %DATA_PREFIX%_LevelsAndCaptions-%TYPE%.json --game %GAME% %DESCRIBE_ABSENCE_FLAG%
+        python evaluate_caption_adherence.py --model_path %MODEL_PATH% --save_as_json --json %DATA_PREFIX%_RandomTest-%DATA_TYPE%.json --compare_checkpoints --random_width --width_range_json %DATA_PREFIX%_LevelsAndCaptions-%DATA_TYPE%.json --game %GAME% %DESCRIBE_ABSENCE_FLAG%
     )
 )
 
@@ -98,8 +98,9 @@ REM The output dir name stays the same for LLM data so evaluate_metrics.py still
 REM caption_source.txt records which file the samples actually came from.
 set REAL_CAPTIONS_JSON=%DATA_PATH%.json
 if /I "%DATA_TYPE%"=="llm" set REAL_CAPTIONS_JSON=%TEST_DATA%
-REM LLM wording is not compatible with deterministic caption matching. CLIP metrics
-REM still run, and the same requested keys must be passed to checkpoint comparisons.
+if /I "%TYPE%"=="deterministic" set REAL_CAPTIONS_JSON=%TEST_DATA%
+REM LLM wording is not compatible with deterministic caption matching. Mixed training
+REM uses LLM-only prompts here; its deterministic adherence plot is produced during training.
 set "CAPTION_SCORE_FLAG="
 if /I "%TYPE%"=="llm" set "CAPTION_SCORE_FLAG=--no_caption_score"
 if /I "%TYPE%"=="mixed" set "CAPTION_SCORE_FLAG=--no_caption_score"

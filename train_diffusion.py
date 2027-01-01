@@ -383,9 +383,9 @@ def main():
         print("Training will use parameters from the config file.")
 
     # Resolve after loading the config so CLI and JSON overrides have identical behavior.
-    # The ordinary "caption" field contains deterministic captions; keyed sources can
-    # contain LLM captions and cannot be evaluated with the rule-based caption matcher.
-    # When validation data is available, always track loss and both conditional CLIP scores.
+    # Rule-based adherence is measured only against deterministic captions. When LLM sources
+    # are included, validation loss remains the only checkpoint/early-stopping criterion.
+    # When validation data is available, also track both conditional CLIP scores.
     (args.best_model_criterion, args.plot_validation_caption_score,
      args.plot_clip_score) = configure_validation_metrics(
         args.best_model_criterion, args.text_conditional, args.caption_source_keys,
@@ -431,11 +431,11 @@ def main():
     if args.split_pretrained_sentences and not args.pretrained_language_model:
         raise ValueError("Sentence splitting requires the use of a pretrained language model")
 
-    if args.caption_source_keys:
+    if args.caption_source_keys or args.deterministic_caption_key:
         if args.negative_prompt_training:
-            raise ValueError("--caption_source_keys cannot be combined with --negative_prompt_training")  # captions are free-form text, not the pos/neg phrase format
+            raise ValueError("Keyed captions cannot be combined with --negative_prompt_training")
         if not args.text_conditional:
-            raise ValueError("--caption_source_keys must be combined with --text_conditional")
+            raise ValueError("Keyed captions must be combined with --text_conditional")
 
     if args.captions_per_key is not None:
         if not args.caption_source_keys and not args.deterministic_caption_key:

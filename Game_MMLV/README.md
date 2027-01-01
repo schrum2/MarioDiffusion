@@ -64,7 +64,8 @@ python MMLV_create_ascii_captions.py --dataset Game_MMLV\DATA\MMLV_Levels.json -
 ```
 This stores the deterministic caption in `caption` for regular training. To combine it
 with LLM captions, `--caption-mode keyed --caption-key deterministic_captions` stores
-it in a list under `deterministic_captions` instead.
+it under `deterministic_captions` instead. The keyed version can be trained on by itself
+with the batch type `deterministic`, or combined with LLM caption keys using type `mixed`.
 
 All of the above steps can be carried out by simply executing a single batch file:
 ```
@@ -155,6 +156,10 @@ train-diffusion.bat 0 MMLV mixed MMLV CLIP single none 0 500 5 yes yes gemma4:12
 Use `deterministic` instead of `mixed` to train only on shuffled deterministic captions,
 or `llm` to train only on the listed LLM sources. The `5` selects up to five captions
 per LLM key and five deterministic phrase-order shuffles per scene.
+For deterministic-only training from the keyed data created by `MMLV-data.bat`, use:
+```
+train-diffusion.bat 0 MMLV deterministic MMLV CLIP single none 0 500 5 yes yes
+```
 The dataset gets even more interesting when you add captions generated from commercial LLMs. However, using
 a commercial LLM means you have to provide the appropriate API key first.
 

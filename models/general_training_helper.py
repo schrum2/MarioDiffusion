@@ -82,10 +82,9 @@ def create_dataloaders(json_path, val_json, tokenizer, data_mode, augment, num_t
                        negative_prompt_training, block_embeddings, batch_size,
                        persistent_workers=True, multiple_captions=False, caption_source_keys=None,
                        captions_per_key=None,
-                       deterministic_caption_key=None,
                        require_captions=True,
                        bucket_levels=False, num_buckets=5, pad_tile_id=None, unet_factor=1,
-                       num_workers=4, pin_memory=False):
+                       num_workers=4, pin_memory=False, deterministic_caption_key=None):
     """
     Create PyTorch dataloaders for training and validation datasets.
 
@@ -108,14 +107,14 @@ def create_dataloaders(json_path, val_json, tokenizer, data_mode, augment, num_t
             instead of the "caption" field. The training split picks one at random per access;
             the validation split picks the first available caption deterministically. See
             LevelDataset for details.
-        captions_per_key (int or None): If set (requires caption_source_keys), restricts each
+        captions_per_key (int or None): If set (requires a keyed caption source), restricts each
             source key to up to this many randomly-chosen captions per sample, fixed once at
             dataset construction for both splits. It also controls the number of phrase-order
             shuffles made for deterministic_caption_key. See LevelDataset for details.
         deterministic_caption_key (str or None): Optional key containing deterministic
             captions, whose phrase order can be shuffled during training.
         require_captions (bool): True for text-conditional training (every item must have a
-            "caption"); False for unconditional training, where scenes carry no captions.
+            caption from one of its selected sources); False for unconditional training.
         bucket_levels (bool): If True, scenes are variable-size complete levels that get grouped
             into num_buckets size buckets and padded to each bucket's shared shape (see LevelDataset).
         num_buckets (int): Number of size buckets when bucket_levels is set.

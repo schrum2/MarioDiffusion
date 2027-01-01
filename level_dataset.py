@@ -587,7 +587,7 @@ def positive_negative_caption_split(caption, remove_upside_down_pipes, randomize
     return positive_phrases, negative_phrases
 
 class LevelDataset(Dataset):
-    def __init__(self, json_path=None, tokenizer=None, data_as_list=None, shuffle=True, max_length=None, mode="diff_text", augment=True, random_flip=False, limit=-1, num_tiles=common_settings.MARIO_TILE_COUNT, negative_captions=False, block_embeddings=None, multiple_captions=False, caption_source_keys=None, captions_per_key=None, deterministic_caption_key=None, require_captions=True, bucket_levels=False, num_buckets=5, pad_tile_id=None, unet_factor=1, cache_numpy=True, mmap=True, cache_dir=None):
+    def __init__(self, json_path=None, tokenizer=None, data_as_list=None, shuffle=True, max_length=None, mode="diff_text", augment=True, random_flip=False, limit=-1, num_tiles=common_settings.MARIO_TILE_COUNT, negative_captions=False, block_embeddings=None, multiple_captions=False, caption_source_keys=None, captions_per_key=None, require_captions=True, bucket_levels=False, num_buckets=5, pad_tile_id=None, unet_factor=1, cache_numpy=True, mmap=True, cache_dir=None, deterministic_caption_key=None):
         """
             Args:
             json_path (str): Path to JSON file with captions.
@@ -619,8 +619,8 @@ class LevelDataset(Dataset):
                 caption (string or list). It is sampled separately from caption_source_keys so
                 its phrases can be shuffled while LLM captions remain verbatim.
             require_captions (bool): If True (the default, used for text-conditional training),
-                every item must carry a "caption" field and a missing one is a hard error. Set
-                False for unconditional training, where scenes carry no captions: items may omit
+                every item must carry at least one caption from the selected source(s). Set False
+                for unconditional training, where scenes carry no captions: items may omit
                 "caption" and __getitem__ returns an empty placeholder caption (ignored by the
                 unconditional model) instead of raising KeyError.
             bucket_levels (bool): If True (diff_text mode), the scenes are variable-size complete
@@ -660,8 +660,8 @@ class LevelDataset(Dataset):
         self.negative_captions = negative_captions
         self.require_captions = require_captions
         self.captions_per_key = captions_per_key  # None = no restriction (all captions from every key available)
-        if self.caption_source_keys and self.negative_captions:
-            raise ValueError("caption_source_keys captions are free-form text, not the pos/neg phrase format negative_captions needs")
+        if (self.caption_source_keys or self.deterministic_caption_key) and self.negative_captions:
+            raise ValueError("Keyed captions are free-form text, not the pos/neg phrase format negative_captions needs")
         if self.captions_per_key is not None:
             if not self.caption_source_keys and not self.deterministic_caption_key:
                 raise ValueError("captions_per_key requires caption_source_keys or deterministic_caption_key to be set")
@@ -692,7 +692,7 @@ class LevelDataset(Dataset):
         print(f"Number of samples: {len(self.data)}")
 
         if self.captions_per_key is not None:
-            # Fix, once and for all, which captions_per_key captions of each source key are
+            # Fix, once and for all, which up-to-captions_per_key captions of each source key are
             # eligible for each sample. Done before the require_captions check below so a
             # sample that loses all its captions to this restriction is handled the same way
             # as one that never had any.
@@ -861,8 +861,6 @@ class LevelDataset(Dataset):
         Mutates self.data in place so the same restricted pool is used for the rest of
         training/validation (selection among that pool still happens per access, as usual).
 
-        Raises ValueError naming the offending sample/key if a sample has fewer captions than
-        captions_per_key under some listed key.
         """
         for idx, sample in enumerate(self.data):
             for key in self.caption_source_keys or []:

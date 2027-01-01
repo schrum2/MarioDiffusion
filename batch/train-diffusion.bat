@@ -98,7 +98,7 @@ for %%T in (regular absence negative deterministic llm mixed none) do (
     if /I "%TYPE%"=="%%~T" set "TYPE_VALID=true"
 )
 if "%TYPE_VALID%"=="false" (
-    echo Error: Invalid type selected. Must be regular, absence, negative, llm, or none.
+    echo Error: Invalid type selected. Must be regular, absence, negative, deterministic, llm, mixed, or none.
     exit /b 1
 )
 
@@ -301,7 +301,7 @@ if /I "%USE_TILE_EMBED%"=="true" (
 
 REM --- Data paths --------------------------------------------------------
 set DATA_CAPTION_TYPE=%TYPE%
-if /I "%TYPE%"=="deterministic" set DATA_CAPTION_TYPE=llm
+if /I "%TYPE%"=="deterministic" set DATA_CAPTION_TYPE=regular
 if /I "%TYPE%"=="mixed" set DATA_CAPTION_TYPE=llm
 if /I "%UNCONDITIONAL%"=="true" (
     set DATA_PATH=%GAME_DIR%/DATA/%DATA%_LevelsAndCaptions-regular
