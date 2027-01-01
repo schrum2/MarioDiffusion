@@ -35,7 +35,7 @@ from create_ascii_captions import assign_caption
 import astar.astar_traversability_check
 from util.energy_tracking import track_energy
 from util import run_report
-from util.training_metrics import metric_improved, resolve_best_model_criterion, validate_best_model_criterion
+from util.training_metrics import configure_validation_metrics, metric_improved
 
 
 # REVISION CANDIDATE: mse_loss, reconstruction_loss, and combined_loss are self-contained
@@ -106,7 +106,7 @@ def parse_args():
     # Dataset args
     parser.add_argument("--pkl", type=str, default=None, help="Path to tokenizer pkl file")
     parser.add_argument("--json", type=str, default="Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json", help="Path to dataset json file")
-    parser.add_argument("--val_json", type=str, default=None, help="Optional path to validation dataset json file")
+    parser.add_argument("--val_json", type=str, default=None, help="Required path to validation dataset json file")
     parser.add_argument("--num_tiles", type=int, default=None, help="Number of tile types. If omitted, defaults to the per-game value below.")
     parser.add_argument("--batch_size", type=int, default=32, help="Training batch size") # TODO: Consider reducing to 16 to help generalization
     parser.add_argument("--augment", action="store_true", help="Enable data augmentation")
@@ -190,8 +190,8 @@ def parse_args():
     # For caption score calculation
     parser.add_argument("--tileset", default=None, help="Descriptions of individual tile types. If omitted, defaults to the per-game value below.")
     parser.add_argument("--describe_absence", action="store_true", default=False, help="Indicate when there are no occurrences of an item or structure")
-    parser.add_argument("--plot_validation_caption_score", action="store_true", default=False, help="Whether validation caption score should be plotted")
-    parser.add_argument("--plot_clip_score", action="store_true", default=False, help="Whether validation CLIP scores should be plotted")
+    parser.add_argument("--plot_validation_caption_score", action="store_true", default=False, help="Plot rule-based caption adherence (requires caption_score criterion and no caption_source_keys); enabled automatically for caption_score")
+    parser.add_argument("--plot_clip_score", action="store_true", default=False, help="Plot validation CLIP scores (automatically enabled for conditional training)")
 
     # Dataset augmentation / checkpointed dataset saving
     parser.add_argument("--auto_augment", action="store_true", help="Enable dataset growth from generated captions after reaching a target caption score")
@@ -207,7 +207,7 @@ def parse_args():
     # CLIP-based alignment scoring. Complements the deterministic
     # caption-adherence score above and, unlike it, works for free-form LLM captions since it
     # doesn't rely on parsing the caption back into structured claims.
-    parser.add_argument("--no_clip_score", action="store_false", dest="use_clip_score", help="Disable CLIP scoring (enabled by default).")
+    parser.add_argument("--no_clip_score", action="store_false", dest="use_clip_score", help="Disable CLIP scoring (not permitted for conditional training).")
     parser.add_argument("--clip_model_name", type=str, default="openai/clip-vit-base-patch32", help="Hugging Face CLIP model to use when --use_clip_score is set.")
 
     # For block2vec embedding model
@@ -382,18 +382,15 @@ def main():
         print("Training will use parameters from the config file.")
 
     # Resolve after loading the config so CLI and JSON overrides have identical behavior.
-    # The historical conditional workflow uses the rule-based "caption" field; keyed
-    # sources often contain LLM text, so default those to loss rather than assuming their
-    # wording is compatible with the deterministic caption matcher. Users with LLM text
-    # in "caption", or deterministic keyed sources, must explicitly choose the criterion.
-    args.best_model_criterion = resolve_best_model_criterion(
-        args.best_model_criterion, args.text_conditional, args.caption_source_keys, args.val_json)
-    if args.best_model_criterion == "caption_score" and args.text_conditional and args.val_json:
-        # A caption-selected checkpoint must actually compute the score at every validation,
-        # even when the caller did not separately request its plot.
-        args.plot_validation_caption_score = True
-    validate_best_model_criterion(args.best_model_criterion, args.text_conditional,
-                                  args.plot_validation_caption_score, args.val_json)
+    # The ordinary "caption" field contains deterministic captions; keyed sources can
+    # contain LLM captions and cannot be evaluated with the rule-based caption matcher.
+    # Validation loss is always tracked, and conditional runs also track both CLIP scores.
+    (args.best_model_criterion, args.plot_validation_caption_score,
+     args.plot_clip_score) = configure_validation_metrics(
+        args.best_model_criterion, args.text_conditional, args.caption_source_keys,
+        args.val_json, args.plot_validation_caption_score, args.use_clip_score)
+    if args.auto_augment and args.best_model_criterion != "caption_score":
+        raise ValueError("--auto_augment requires --best_model_criterion caption_score")
     print(f"Best checkpoint and early stopping criterion: {args.best_model_criterion}")
 
     # Check if output directory already exists
@@ -822,13 +819,6 @@ def main():
                                             left_key='scene_clip_score', right_key=None, left_label='Scene-Image CLIP Score',
                                             right_label=None, png_name='scene_clip_score')
 
-            device = "cuda" if torch.cuda.is_available() else "cpu"     # Save within the model path directory
-            clip_model, clip_processor = load_clip_model(args.clip_model_name, device)
-            print(f"Loaded CLIP model {args.clip_model_name} for scoring generated samples.")
-
-        if args.plot_validation_caption_score or args.plot_clip_score:
-            _, id_to_char, char_to_id, tile_descriptors = extract_tileset(args.tileset)
-        
         if args.auto_augment:
             dataset_growth_plotter, dataset_growth_plot_thread = gen_train_help.start_plotter(
                 log_file=dataset_growth_log_file,
@@ -840,6 +830,13 @@ def main():
                 png_name='dataset_growth'
             )
     
+    # Validation runs on every process, although only the main process writes plots.
+    if args.plot_clip_score:
+        clip_model, clip_processor = load_clip_model(args.clip_model_name, accelerator.device)
+        print(f"Loaded CLIP model {args.clip_model_name} for scoring generated samples.")
+    if args.plot_validation_caption_score or args.plot_clip_score:
+        _, id_to_char, char_to_id, tile_descriptors = extract_tileset(args.tileset)
+
     # Only used with early stopping
     patience = args.patience if hasattr(args, 'patience') else 30
     early_stop = False
@@ -1520,14 +1517,16 @@ def main():
                 f"Epoch {epoch+1} of {args.num_epochs}, "
                 f"Loss: {avg_train_loss:.4f}, "
                 f"Val Loss: {val_result}, "
-                f"Caption Score: {caption_result}"
+                f"Caption Score: {caption_result}, "
+                f"Best criterion: {args.best_model_criterion}"
             )
             if args.use_early_stopping:
-                status_message += f", No improvement for {epochs_since_improvement} of {patience} epochs."
+                status_message += f", No improvement in {args.best_model_criterion} for {epochs_since_improvement} of {patience} epochs."
         else:
             status_message = (
                 f"Epoch {epoch+1} of {args.num_epochs}, "
-                f"Loss: {avg_train_loss:.4f}"
+                f"Loss: {avg_train_loss:.4f}, "
+                f"Best criterion: {args.best_model_criterion}"
             )
             if args.use_early_stopping:
                 status_message += f", No improvement in {args.best_model_criterion} for {epochs_since_improvement} of {patience} epochs."
@@ -1645,11 +1644,10 @@ def main():
         # in-memory clone -- best_model_info.json was already written at that point too.
         if have_best_checkpoint:
             best_ckpt_dir = os.path.join(args.output_dir, "checkpoint-best")
-            print(f"\nLoading best model from {best_ckpt_dir} (best epoch {best_epoch})")
+            print(f"\nLoading best model from {best_ckpt_dir} (best epoch {best_epoch}, criterion: {args.best_model_criterion})")
             best_pipeline = get_pipeline(best_ckpt_dir)
             accelerator.unwrap_model(model).load_state_dict(best_pipeline.unet.state_dict())
 
-            print(f"Best model selected by {args.best_model_criterion}.")
         else:
             print("\nNo checkpoint-best was ever saved (validation loss/caption score never "
                   "improved over the run's starting values); the final model reflects the last "

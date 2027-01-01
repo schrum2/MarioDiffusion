@@ -60,11 +60,11 @@ Once the level scenes have been created, they can be assigned captions. Given th
 we are generally more interested in the diversity of LLM-assigned captions when it comes to these levels,
 but you can still assign deterministic captions with this command:
 ```
-python MM_create_ascii_captions.py --dataset Game_MMLV\DATA\MMLV_Levels.json --tileset Game_MMLV\MMLV.json --output Game_MMLV\DATA\MMLV_LevelsAndCaptions-regular.json --caption-mode keyed --caption-key deterministic_captions
+python MMLV_create_ascii_captions.py --dataset Game_MMLV\DATA\MMLV_Levels.json --tileset Game_MMLV\MMLV.json --output Game_MMLV\DATA\MMLV_LevelsAndCaptions-regular.json
 ```
-The use of `--caption-key deterministic_captions` stores the captions differently than in `MM-Simple` and `MM-Full` datasets.
-The one deterministic caption is stored in a list under the key `deterministic_captions`, which makes it easier to combine
-with LLM-generated captions.
+This stores the deterministic caption in `caption` for regular training. To combine it
+with LLM captions, `--caption-mode keyed --caption-key deterministic_captions` stores
+it in a list under `deterministic_captions` instead.
 
 All of the above steps can be carried out by simply executing a single batch file:
 ```
@@ -73,17 +73,18 @@ cd BATCH
 MMLV-data.bat
 ```
 This is a good starting point before generating LLM-based captions for level scenes.
+The batch file produces keyed captions; for regular deterministic training, regenerate
+the regular dataset with the command above before splitting it.
 
 ## LLM-Generated Captions
 
 ### Checkpoint selection and performance
 
-Choose the batch file's caption type to match the training data: `regular`, `absence`,
-and `negative` use deterministic caption adherence on the validation set to select the
-best model; `llm` uses validation loss instead. LLM postprocessing skips rule-based
-caption adherence and uses the requested caption source keys. Specify those keys unless
-the LLM text itself is in the `caption` field. CLIP scores are tracked separately and do
-not select the checkpoint.
+Choose the batch file's caption type to match the training data: `regular` uses
+deterministic caption adherence on the validation set to select the best model; `llm`
+uses validation loss instead. LLM captions are stored under source keys, which must be
+specified for training and postprocessing. LLM postprocessing skips rule-based caption
+adherence. CLIP scores are tracked separately and do not select the checkpoint.
 
 For direct `train_diffusion.py` runs, explicitly use `--best_model_criterion caption_score`
 for deterministic captions or `--best_model_criterion val_loss` for LLM captions. With
@@ -91,7 +92,8 @@ no explicit criterion, conditional runs with validation and no `--caption_source
 default to caption adherence; keyed-source and unconditional runs default to loss.
 Caption scoring is automatically enabled for `caption_score`. Early stopping, if enabled,
 uses the chosen criterion. Do not enable `--plot_validation_caption_score` for LLM text;
-`--plot_clip_score` independently tracks CLIP similarity.
+conditional training always tracks and plots text-image and scene-image CLIP similarity.
+Validation loss is tracked and plotted at every validation check for all runs.
 
 The output directory loads `checkpoint-best` by default. `best_model_info.json` records
 its zero-based epoch, criterion, and metrics at that epoch. Use `checkpoint-last` inside

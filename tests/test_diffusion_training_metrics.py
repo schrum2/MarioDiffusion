@@ -6,7 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from util.training_metrics import metric_improved, resolve_best_model_criterion, validate_best_model_criterion
+from util.training_metrics import configure_validation_metrics, metric_improved, resolve_best_model_criterion, validate_best_model_criterion
 
 
 class TrainingMetricTests(unittest.TestCase):
@@ -23,6 +23,27 @@ class TrainingMetricTests(unittest.TestCase):
         self.assertFalse(metric_improved("val_loss", 0.7, 1.0, 0.6, 0.9))
         self.assertTrue(metric_improved("caption_score", 0.7, 1.0, 0.6, 0.9))
         self.assertFalse(metric_improved("caption_score", 0.5, 0.8, 0.6, 0.9))
+
+    def test_validation_metric_policy(self):
+        configure = configure_validation_metrics
+        self.assertEqual(configure(None, True, None, "val.json", False, True),
+                         ("caption_score", True, True))
+        self.assertEqual(configure(None, True, ["llm_captions"], "val.json", False, True),
+                         ("val_loss", False, True))
+        self.assertEqual(configure("val_loss", True, None, "val.json", False, True),
+                         ("val_loss", False, True))
+        self.assertEqual(configure(None, False, None, "val.json", False, False),
+                         ("val_loss", False, False))
+        for args in (
+            (None, True, None, None, False, True),
+            (None, True, ["llm_captions"], "val.json", True, True),
+            ("caption_score", True, ["llm_captions"], "val.json", False, True),
+            ("val_loss", True, None, "val.json", True, True),
+            (None, True, None, "val.json", False, False),
+            ("caption_score", False, None, "val.json", False, True),
+        ):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                configure(*args)
 
     def test_missing_or_nonfinite_metric_does_not_improve(self):
         for value in (None, float("nan"), float("inf"), float("-inf")):

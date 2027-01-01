@@ -11,8 +11,7 @@ REM   <type>   "regular", "absence", "negative", "llm", or "none"
 REM              - "none" trains an UNCONDITIONAL model (no captions at all)
 REM              - "negative" trains a regular conditional model with
 REM                --negative_prompt_training enabled
-REM              - "llm" should be combined with [extra args...] to 
-REM                identify caption sources
+REM              - "llm" requires [extra args...] identifying caption sources
 REM   <game>   Mario, LR, MM-Simple, MM-Full, MMLV, MM2
 REM   [model]  optional, defaults to "MLM". One of:
 REM              MLM     - trains its own MLM transformer text encoder
@@ -50,7 +49,7 @@ REM              caption_source_keys values and forwarded to train_diffusion.py
 REM              as --caption_source_keys <key1> <key2> ... . If supplied,
 REM              the run must use a non-MLM, non-unconditional training setup.
 REM              The caption type, not the presence of source keys, determines scoring.
-REM              For "llm", specify keys unless the LLM text is in the "caption" field.
+REM              For "llm", specify the keys containing the LLM captions.
 REM
 REM Data sources containing "128" use --batch_size 16 because their larger
 REM training samples need a smaller batch size to fit in VRAM.
@@ -193,6 +192,14 @@ if defined CAPTION_SOURCE_KEYS (
 )
 if defined NUM_CAPTIONS if not defined CAPTION_SOURCE_KEYS (
     echo Error: num_captions requires caption_source_keys values in the extra args.
+    exit /b 1
+)
+if /I "%TYPE%"=="llm" if not defined CAPTION_SOURCE_KEYS (
+    echo Error: llm training requires caption_source_keys values in the extra args.
+    exit /b 1
+)
+if /I not "%TYPE%"=="llm" if defined CAPTION_SOURCE_KEYS (
+    echo Error: caption_source_keys require type llm; use the caption field for deterministic training.
     exit /b 1
 )
 
@@ -385,7 +392,7 @@ REM Step 2: diffusion model training.
 REM If MODEL_DIR already exists, as to resume.
 REM ===========================================================================
 REM MODEL_TYPE retains "negative" even though TYPE was changed to "regular" for its dataset.
-REM Source keys can also contain deterministic captions, so use the declared type here.
+REM Keyed sources can mix LLM and deterministic captions; use loss for the entire pool.
 set "CAPTION_SCORE_PLOT_FLAG=--plot_validation_caption_score"
 set "BEST_MODEL_FLAG=--best_model_criterion caption_score"
 if /I "%MODEL_TYPE%"=="llm" (

@@ -63,12 +63,11 @@ train-diffusion.bat 0 MM2 regular MM2 MLM
 
 ### Checkpoint selection and performance
 
-Choose the batch file's caption type to match the training data: `regular`, `absence`,
-and `negative` use deterministic caption adherence on the validation set to select the
-best model; `llm` uses validation loss instead. LLM postprocessing skips rule-based
-caption adherence and uses the requested caption source keys. Specify those keys unless
-the LLM text itself is in the `caption` field. CLIP scores are tracked separately and do
-not select the checkpoint.
+Choose the batch file's caption type to match the training data: `regular` uses
+deterministic caption adherence on the validation set to select the best model; `llm`
+uses validation loss instead. LLM captions are stored under source keys, which must be
+specified for training and postprocessing. LLM postprocessing skips rule-based caption
+adherence. CLIP scores are tracked separately and do not select the checkpoint.
 
 For direct `train_diffusion.py` runs, explicitly use `--best_model_criterion caption_score`
 for deterministic captions or `--best_model_criterion val_loss` for LLM captions. With
@@ -76,7 +75,8 @@ no explicit criterion, conditional runs with validation and no `--caption_source
 default to caption adherence; keyed-source and unconditional runs default to loss.
 Caption scoring is automatically enabled for `caption_score`. Early stopping, if enabled,
 uses the chosen criterion. Do not enable `--plot_validation_caption_score` for LLM text;
-`--plot_clip_score` independently tracks CLIP similarity.
+conditional training always tracks and plots text-image and scene-image CLIP similarity.
+Validation loss is tracked and plotted at every validation check for all runs.
 
 The output directory loads `checkpoint-best` by default. `best_model_info.json` records
 its zero-based epoch, criterion, and metrics at that epoch. Use `checkpoint-last` inside
