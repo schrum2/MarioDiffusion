@@ -5,6 +5,7 @@ import random
 from captions.caption_match import TOPIC_KEYWORDS as MARIO_TOPIC_KEYWORDS
 from captions.LR_caption_match import TOPIC_KEYWORDS as LR_TOPIC_KEYWORDS
 from captions.MM_caption_match import TOPIC_KEYWORDS as MM_TOPIC_KEYWORDS
+from util.caption_sources import rule_based_caption
 
 
 """
@@ -24,6 +25,8 @@ def caption_text(entry, caption_key):
     The key holds either a single caption string or a legacy list;
     an entry lacking the key contributes no text.
     """
+    if caption_key in DETERMINISTIC_CAPTION_KEYS:
+        return rule_based_caption(entry).lower()
     value = entry.get(caption_key)
     if isinstance(value, str):
         return value.lower()
