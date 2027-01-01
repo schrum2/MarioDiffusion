@@ -95,6 +95,14 @@ class NonemptyGameCaptionTests(unittest.TestCase):
                 self.assertTrue(any((19, 5) in cells for cells in details.values()))
                 scene[-1][5] = chars[" "]
 
+        for char, tile_id in chars.items():
+            with self.subTest(tile=char):
+                scene[-1][5] = tile_id
+                caption = mm2.assign_caption(scene, ids, names, ground)
+                self.assertTrue(caption.strip())
+                if char not in (" ", "_"):
+                    self.assertNotEqual(caption, "no floor.")
+
 
 class BrowserCaptionRoutingTests(unittest.TestCase):
     def test_selected_game_captioner_is_used_for_aliases_and_display_names(self):
@@ -117,10 +125,12 @@ class BrowserCaptionRoutingTests(unittest.TestCase):
         exec(compile(ast.fix_missing_locations(ast.Module(body=[method], type_ignores=[])),
                      str(ROOT / "ascii_data_browser.py"), "exec"), namespace)
         for game, expected in (("Mario", "assign_caption"), ("LR", "lr_assign_caption"),
+                               ("Lode Runner", "lr_assign_caption"),
                                ("MM-Simple", "mm_assign_caption"), ("MM-Full", "mm_assign_caption"),
                                ("MMLV", "mmlv_assign_caption"),
                                ("Mega Man (Maker)", "mmlv_assign_caption"),
-                               ("MM2", "mm2_assign_caption")):
+                               ("MM2", "mm2_assign_caption"),
+                               ("Mario Maker 2", "mm2_assign_caption")):
             with self.subTest(game=game):
                 sample = {"scene": [[0]], "data": {"entrance_direction": "RIGHT",
                                                    "exit_direction": "RIGHT"}}
@@ -133,6 +143,8 @@ class BrowserCaptionRoutingTests(unittest.TestCase):
                 namespace["regenerate_caption"](browser)
                 self.assertEqual(sample["caption"], expected)
                 namespace[expected].assert_called()
+                if expected in ("mm_assign_caption", "mmlv_assign_caption"):
+                    self.assertEqual(namespace[expected].call_args.kwargs["data"], sample["data"])
                 namespace[expected].reset_mock()
 
 
