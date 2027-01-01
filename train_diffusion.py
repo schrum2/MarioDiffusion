@@ -111,8 +111,9 @@ def parse_args():
     parser.add_argument("--batch_size", type=int, default=32, help="Training batch size") # TODO: Consider reducing to 16 to help generalization
     parser.add_argument("--augment", action="store_true", help="Enable data augmentation")
     parser.add_argument("--multiple_captions", action="store_true", help="Each sample stores several captions (legacy 'caption'/'caption1'/... fields or a '<model>_captions' list); select one at random per access instead of phrase-shuffle augmentation. This becomes the only augmentation (phrase shuffling and scene flipping are disabled). Off by default; unconditional and negative-prompt training never select.")
-    parser.add_argument("--caption_source_keys", nargs="+", type=str, default=None, help="Each argument names a dataset key holding a LIST of captions, e.g. '--caption_source_keys gemma4:26b_captions qwen3:32b_captions deterministic_captions'. During training, one caption is drawn at random from the pooled captions of all the listed sources; validation picks the first available caption deterministically. Samples with no caption under any listed source are dropped. Omit this to train on the single 'caption' field instead.")
-    parser.add_argument("--captions_per_key", type=int, default=None, help="Restricts, per sample, how many captions from EACH --caption_source_keys source are eligible for selection. E.g. with two source keys and '--captions_per_key 1', one caption per key is randomly chosen at the start of training and used for the rest of training/validation (2 captions total per sample); '--captions_per_key 2' keeps 2 per key (sampled without replacement), etc. Omit to leave all captions from every source key available (the default). Requires --caption_source_keys; exits with an error if any sample has fewer captions than this under some listed key.")
+    parser.add_argument("--caption_source_keys", nargs="+", type=str, default=None, help="Dataset keys holding lists of LLM captions. Training samples from the pooled captions; validation uses the first available caption. Sources with no captions for a sample are skipped. Use --deterministic_caption_key separately to include a phrase-shuffled deterministic caption.")
+    parser.add_argument("--deterministic_caption_key", type=str, default=None, help="Dataset key containing a deterministic caption to include in training. Its phrases are shuffled when --augment is enabled; it may be combined with --caption_source_keys.")
+    parser.add_argument("--captions_per_key", type=int, default=None, help="Maximum number of captions sampled per LLM --caption_source_keys key and per sample (shorter sources use all available captions). When --deterministic_caption_key is set, also makes this many phrase-order shuffles available per sample. Requires --caption_source_keys or --deterministic_caption_key.")
     parser.add_argument("--complete_levels", action="store_true", help="Treat scenes as variable-size complete levels: group them into --num_buckets size buckets and pad each up to its bucket's shared shape with the null/void tile (--pad_tile_id). Use with datasets built via 'create_megaman_json_data.py --scan_mode whole'.")
     parser.add_argument("--num_buckets", type=int, default=5, help="Number of size buckets when --complete_levels is set.")
     parser.add_argument("--pad_tile_id", type=int, default=None, help="Tile id used to fill the pad region under --complete_levels (the null/void tile). Defaults to the 'null'-descriptor tile resolved from --tileset.")
@@ -172,7 +173,7 @@ def parse_args():
     # Output args
     parser.add_argument("--output_dir", type=str, default="level-diffusion-output", help="Output directory")
     parser.add_argument("--best_model_criterion", type=str, default=None, choices=["val_loss", "caption_score"],
-                        help="Best checkpoint and early-stopping criterion. By default, conditional training with a validation set and no caption_source_keys uses caption_score; other runs use val_loss. Set explicitly for your caption type.")
+                        help="Best checkpoint and early-stopping criterion. By default, deterministic-caption training uses caption_score and LLM-caption training uses val_loss. Caption score cannot select checkpoints when any LLM source is used.")
     
     # Diffusion scheduler args
     parser.add_argument("--num_train_timesteps", type=int, default=1000, help="Number of diffusion timesteps")
@@ -190,7 +191,7 @@ def parse_args():
     # For caption score calculation
     parser.add_argument("--tileset", default=None, help="Descriptions of individual tile types. If omitted, defaults to the per-game value below.")
     parser.add_argument("--describe_absence", action="store_true", default=False, help="Indicate when there are no occurrences of an item or structure")
-    parser.add_argument("--plot_validation_caption_score", action="store_true", default=False, help="Plot rule-based caption adherence (requires caption_score criterion and no caption_source_keys); enabled automatically for caption_score")
+    parser.add_argument("--plot_validation_caption_score", action="store_true", default=False, help="Plot rule-based caption adherence for deterministic captions; enabled automatically whenever deterministic captions are used with validation data.")
     parser.add_argument("--plot_clip_score", action="store_true", default=False, help="Plot validation CLIP scores (automatically enabled for conditional training with validation data)")
 
     # Dataset augmentation / checkpointed dataset saving
@@ -388,7 +389,8 @@ def main():
     (args.best_model_criterion, args.plot_validation_caption_score,
      args.plot_clip_score) = configure_validation_metrics(
         args.best_model_criterion, args.text_conditional, args.caption_source_keys,
-        args.val_json, args.plot_validation_caption_score, args.use_clip_score)
+        args.val_json, args.plot_validation_caption_score, args.use_clip_score,
+        args.deterministic_caption_key)
     if args.auto_augment and args.best_model_criterion != "caption_score":
         raise ValueError("--auto_augment requires --best_model_criterion caption_score")
     if not args.val_json and args.use_early_stopping:
@@ -436,8 +438,8 @@ def main():
             raise ValueError("--caption_source_keys must be combined with --text_conditional")
 
     if args.captions_per_key is not None:
-        if not args.caption_source_keys:
-            raise ValueError("--captions_per_key requires --caption_source_keys to be set")
+        if not args.caption_source_keys and not args.deterministic_caption_key:
+            raise ValueError("--captions_per_key requires --caption_source_keys or --deterministic_caption_key")
         if args.captions_per_key < 1:
             raise ValueError(f"--captions_per_key must be a positive integer, got {args.captions_per_key}")
 
@@ -449,9 +451,11 @@ def main():
             raise ValueError("--multiple_captions must be combined with --text_conditional")
         elif args.negative_prompt_training:
             raise ValueError("--multiple_captions not compatible with --negative_prompt_training")
+    if args.multiple_captions and args.deterministic_caption_key:
+        raise ValueError("--multiple_captions cannot be combined with --deterministic_caption_key")
 
-    if (args.multiple_captions or args.caption_source_keys) and args.augment:
-        # Selecting among the stored captions is meant to be the only augmentation.
+    if (args.multiple_captions or (args.caption_source_keys and not args.deterministic_caption_key)) and args.augment:
+        # LLM and legacy multi-caption selection does not use phrase-shuffle augmentation.
         print("Note: --augment is ignored while multiple-caption selection is active; caption selection is the only augmentation.")
         args.augment = False
 
@@ -549,6 +553,7 @@ def main():
                                         multiple_captions=args.multiple_captions,
                                         caption_source_keys=args.caption_source_keys,
                                         captions_per_key=args.captions_per_key,
+                                        deterministic_caption_key=args.deterministic_caption_key,
                                         require_captions=args.text_conditional,
                                         bucket_levels=args.complete_levels, num_buckets=args.num_buckets,
                                         pad_tile_id=pad_tile_id, unet_factor=unet_factor,

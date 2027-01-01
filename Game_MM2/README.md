@@ -63,20 +63,23 @@ train-diffusion.bat 0 MM2 regular MM2 MLM
 
 ### Checkpoint selection and performance
 
-Choose the batch file's caption type to match the training data: `regular` uses
-deterministic caption adherence on the validation set to select the best model; `llm`
-uses validation loss instead. LLM captions are stored under source keys, which must be
-specified for training and postprocessing. LLM postprocessing skips rule-based caption
-adherence. CLIP scores are tracked separately and do not select the checkpoint.
+Choose the batch file's caption type to match the training data: `regular` trains on the
+legacy `caption` field, `deterministic` trains on the keyed `deterministic_captions`, `llm`
+trains only on the specified LLM source keys, and `mixed` combines those LLM keys with the
+deterministic key. Deterministic phrases are shuffled during training when `--augment` is
+enabled; LLM captions are always used verbatim. `num_captions` caps each LLM source and
+selects that many deterministic phrase-order shuffles, so one-caption deterministic sources
+can be combined with any number of LLM captions.
 
-For direct `train_diffusion.py` runs, explicitly use `--best_model_criterion caption_score`
-for deterministic captions or `--best_model_criterion val_loss` for LLM captions. With
-no explicit criterion, conditional runs with validation and no `--caption_source_keys`
-default to caption adherence; keyed-source and unconditional runs default to loss.
-Caption scoring is automatically enabled for `caption_score`. Early stopping, if enabled,
-uses the chosen criterion. Do not enable `--plot_validation_caption_score` for LLM text;
-when validation data is provided, conditional training tracks and plots text-image and
-scene-image CLIP similarity, and validation loss is plotted at every validation check.
+Deterministic captions are scored by default when validation is available. If LLM captions
+are also used, adherence scores are plotted for the deterministic captions only, but the
+best checkpoint and early stopping always use validation loss. LLM-only training uses
+validation loss and does not compute rule-based caption adherence. For direct
+`train_diffusion.py` runs, combine `--caption_source_keys <llm-key...>` with
+`--deterministic_caption_key deterministic_captions` for mixed training; set
+`--best_model_criterion val_loss` when LLM sources are included. When validation data is
+provided, conditional training also tracks and plots text-image and scene-image CLIP
+similarity, and validation loss is plotted at every validation check.
 Without validation, these scores and best-model selection are unavailable; the final
 model uses the last weights. Early stopping and the plateau scheduler require validation.
 
