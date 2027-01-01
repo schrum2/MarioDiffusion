@@ -106,7 +106,7 @@ def parse_args():
     # Dataset args
     parser.add_argument("--pkl", type=str, default=None, help="Path to tokenizer pkl file")
     parser.add_argument("--json", type=str, default="Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular-train.json", help="Path to dataset json file")
-    parser.add_argument("--val_json", type=str, default=None, help="Required path to validation dataset json file")
+    parser.add_argument("--val_json", type=str, default=None, help="Optional path to validation dataset json file")
     parser.add_argument("--num_tiles", type=int, default=None, help="Number of tile types. If omitted, defaults to the per-game value below.")
     parser.add_argument("--batch_size", type=int, default=32, help="Training batch size") # TODO: Consider reducing to 16 to help generalization
     parser.add_argument("--augment", action="store_true", help="Enable data augmentation")
@@ -191,7 +191,7 @@ def parse_args():
     parser.add_argument("--tileset", default=None, help="Descriptions of individual tile types. If omitted, defaults to the per-game value below.")
     parser.add_argument("--describe_absence", action="store_true", default=False, help="Indicate when there are no occurrences of an item or structure")
     parser.add_argument("--plot_validation_caption_score", action="store_true", default=False, help="Plot rule-based caption adherence (requires caption_score criterion and no caption_source_keys); enabled automatically for caption_score")
-    parser.add_argument("--plot_clip_score", action="store_true", default=False, help="Plot validation CLIP scores (automatically enabled for conditional training)")
+    parser.add_argument("--plot_clip_score", action="store_true", default=False, help="Plot validation CLIP scores (automatically enabled for conditional training with validation data)")
 
     # Dataset augmentation / checkpointed dataset saving
     parser.add_argument("--auto_augment", action="store_true", help="Enable dataset growth from generated captions after reaching a target caption score")
@@ -207,7 +207,7 @@ def parse_args():
     # CLIP-based alignment scoring. Complements the deterministic
     # caption-adherence score above and, unlike it, works for free-form LLM captions since it
     # doesn't rely on parsing the caption back into structured claims.
-    parser.add_argument("--no_clip_score", action="store_false", dest="use_clip_score", help="Disable CLIP scoring (not permitted for conditional training).")
+    parser.add_argument("--no_clip_score", action="store_false", dest="use_clip_score", help="Disable CLIP scoring (not permitted for conditional training with validation data).")
     parser.add_argument("--clip_model_name", type=str, default="openai/clip-vit-base-patch32", help="Hugging Face CLIP model to use when --use_clip_score is set.")
 
     # For block2vec embedding model
@@ -384,14 +384,21 @@ def main():
     # Resolve after loading the config so CLI and JSON overrides have identical behavior.
     # The ordinary "caption" field contains deterministic captions; keyed sources can
     # contain LLM captions and cannot be evaluated with the rule-based caption matcher.
-    # Validation loss is always tracked, and conditional runs also track both CLIP scores.
+    # When validation data is available, always track loss and both conditional CLIP scores.
     (args.best_model_criterion, args.plot_validation_caption_score,
      args.plot_clip_score) = configure_validation_metrics(
         args.best_model_criterion, args.text_conditional, args.caption_source_keys,
         args.val_json, args.plot_validation_caption_score, args.use_clip_score)
     if args.auto_augment and args.best_model_criterion != "caption_score":
         raise ValueError("--auto_augment requires --best_model_criterion caption_score")
-    print(f"Best checkpoint and early stopping criterion: {args.best_model_criterion}")
+    if not args.val_json and args.use_early_stopping:
+        raise ValueError("--use_early_stopping requires --val_json")
+    if not args.val_json and args.lr_scheduler_type == "plateau":
+        raise ValueError("--lr_scheduler_type plateau requires --val_json")
+    if args.val_json:
+        print(f"Best checkpoint and early stopping criterion: {args.best_model_criterion}")
+    else:
+        print("No validation dataset: validation metrics and best checkpoint selection are disabled; the final model uses the last weights.")
 
     # Check if output directory already exists
     if os.path.exists(args.output_dir):
@@ -899,6 +906,8 @@ def main():
                 # checkpoint) so resuming still works correctly if --lr_scheduler_type isn't
                 # re-passed identically on the command line.
                 saved_scheduler_type = scheduler_config.get("type", "cosine")
+                if saved_scheduler_type == "plateau" and not args.val_json:
+                    raise ValueError("Resuming a plateau scheduler requires --val_json")
                 if saved_scheduler_type == "plateau":
                     lr_scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
                         optimizer,
@@ -947,7 +956,7 @@ def main():
             # A numbered checkpoint can precede checkpoint-best (e.g. after interruption),
             # or have been created under another criterion. Never load a future/incompatible
             # best into the resumed run; its best tracking must restart instead.
-            have_best_checkpoint = os.path.isdir(os.path.join(args.output_dir, "checkpoint-best"))
+            have_best_checkpoint = bool(args.val_json) and os.path.isdir(os.path.join(args.output_dir, "checkpoint-best"))
             best_info_path = os.path.join(args.output_dir, "best_model_info.json")
             if have_best_checkpoint and os.path.exists(best_info_path):
                 with open(best_info_path, "r") as f:
@@ -961,7 +970,8 @@ def main():
             else:
                 have_best_checkpoint = False
             if not have_best_checkpoint:
-                print("No compatible best checkpoint for this resume point; tracking a new best from resumed validation.")
+                if args.val_json:
+                    print("No compatible best checkpoint for this resume point; tracking a new best from resumed validation.")
                 best_val_loss = float('inf')
                 best_caption_score = float('-inf')
                 best_epoch = 0
@@ -1525,9 +1535,10 @@ def main():
         else:
             status_message = (
                 f"Epoch {epoch+1} of {args.num_epochs}, "
-                f"Loss: {avg_train_loss:.4f}, "
-                f"Best criterion: {args.best_model_criterion}"
+                f"Loss: {avg_train_loss:.4f}"
             )
+            if args.val_json:
+                status_message += f", Best criterion: {args.best_model_criterion}"
             if args.use_early_stopping:
                 status_message += f", No improvement in {args.best_model_criterion} for {epochs_since_improvement} of {patience} epochs."
         print(status_message)
@@ -1649,9 +1660,10 @@ def main():
             accelerator.unwrap_model(model).load_state_dict(best_pipeline.unet.state_dict())
 
         else:
-            print("\nNo checkpoint-best was ever saved (validation loss/caption score never "
-                  "improved over the run's starting values); the final model reflects the last "
-                  "epoch trained instead.")
+            if not args.val_json:
+                print("\nNo validation dataset; the final model reflects the last epoch trained.")
+            else:
+                print("\nNo checkpoint-best was saved; the final model reflects the last epoch trained.")
         
         # Final model save
         if args.text_conditional:

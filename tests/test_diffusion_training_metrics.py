@@ -34,8 +34,16 @@ class TrainingMetricTests(unittest.TestCase):
                          ("val_loss", False, True))
         self.assertEqual(configure(None, False, None, "val.json", False, False),
                          ("val_loss", False, False))
+        for conditional, keys, clip in ((True, None, True),
+                                        (True, ["llm_captions"], True),
+                                        (True, None, False),
+                                        (False, None, False)):
+            with self.subTest(conditional=conditional, keys=keys, clip=clip):
+                self.assertEqual(configure(None, conditional, keys, None, False, clip),
+                                 ("val_loss", False, False))
         for args in (
-            (None, True, None, None, False, True),
+            ("caption_score", True, None, None, False, True),
+            (None, True, None, None, True, True),
             (None, True, ["llm_captions"], "val.json", True, True),
             ("caption_score", True, ["llm_captions"], "val.json", False, True),
             ("val_loss", True, None, "val.json", True, True),

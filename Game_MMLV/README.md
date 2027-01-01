@@ -92,10 +92,12 @@ no explicit criterion, conditional runs with validation and no `--caption_source
 default to caption adherence; keyed-source and unconditional runs default to loss.
 Caption scoring is automatically enabled for `caption_score`. Early stopping, if enabled,
 uses the chosen criterion. Do not enable `--plot_validation_caption_score` for LLM text;
-conditional training always tracks and plots text-image and scene-image CLIP similarity.
-Validation loss is tracked and plotted at every validation check for all runs.
+when validation data is provided, conditional training tracks and plots text-image and
+scene-image CLIP similarity, and validation loss is plotted at every validation check.
+Without validation, these scores and best-model selection are unavailable; the final
+model uses the last weights. Early stopping and the plateau scheduler require validation.
 
-The output directory loads `checkpoint-best` by default. `best_model_info.json` records
+When a best checkpoint is selected, the output directory loads it by default. `best_model_info.json` records
 its zero-based epoch, criterion, and metrics at that epoch. Use `checkpoint-last` inside
 the output directory as `--model_path` to load the last completed model instead. On
 resuming an older run without compatible selection metadata, best tracking restarts at

@@ -122,11 +122,13 @@ For conditional training with deterministic captions, the batch file uses valida
 caption adherence to select `checkpoint-best`, as in the original Mario workflow.
 Direct `train_diffusion.py` runs with a validation set and the ordinary `caption` field
 do the same; `--best_model_criterion val_loss` selects by loss instead. Early stopping,
-if enabled, uses the selected criterion. A validation dataset is required: validation
-loss and both conditional CLIP scores are plotted, while caption adherence is plotted
-only when it is the selected criterion.
+if enabled, uses the selected criterion. With a validation dataset, validation loss and
+both conditional CLIP scores are plotted, while caption adherence is plotted only when
+it is the selected criterion. Without validation, these scores and best-model selection
+are unavailable; the final model uses the last weights. Early stopping and the plateau
+learning-rate scheduler require validation.
 
-The output directory loads the best model by default. `best_model_info.json` records its
+When a best checkpoint is selected, the output directory loads it by default. `best_model_info.json` records its
 zero-based epoch, criterion, and validation metrics at that epoch. Use the directory
 `checkpoint-last` as `--model_path` to load the last completed model instead.
 

@@ -30,8 +30,6 @@ def metric_improved(criterion, val_loss, caption_score, best_val_loss, best_capt
 def configure_validation_metrics(criterion, text_conditional, caption_source_keys, val_json,
                                  plot_caption_score, use_clip_score):
     """AI-generated: Resolve and validate the metrics required for a training run."""
-    if not val_json:
-        raise ValueError("--val_json is required to track validation loss")
     criterion = resolve_best_model_criterion(criterion, text_conditional, caption_source_keys, val_json)
     if caption_source_keys and (plot_caption_score or criterion == "caption_score"):
         raise ValueError("--caption_source_keys cannot be combined with --plot_validation_caption_score "
@@ -40,6 +38,6 @@ def configure_validation_metrics(criterion, text_conditional, caption_source_key
         raise ValueError("--plot_validation_caption_score requires --best_model_criterion caption_score")
     plot_caption_score = criterion == "caption_score"
     validate_best_model_criterion(criterion, text_conditional, plot_caption_score, val_json)
-    if text_conditional and not use_clip_score:
+    if val_json and text_conditional and not use_clip_score:
         raise ValueError("--no_clip_score is incompatible with conditional training; CLIP scores are required")
-    return criterion, plot_caption_score, text_conditional
+    return criterion, plot_caption_score, bool(val_json and text_conditional)
