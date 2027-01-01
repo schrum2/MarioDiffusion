@@ -22,6 +22,8 @@ class TrainingMetricTests(unittest.TestCase):
     def test_caption_selection_requires_available_metric(self):
         validate_best_model_criterion("val_loss", True, False, "val.json")
         validate_best_model_criterion("caption_score", True, True, "val.json")
+        with self.assertRaises(ValueError):
+            validate_best_model_criterion("unknown", True, True, "val.json")
         for conditional, scoring, val_json in ((False, True, "val.json"),
                                                (True, False, "val.json"),
                                                (True, True, None)):
