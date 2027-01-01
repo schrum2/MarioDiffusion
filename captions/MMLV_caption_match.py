@@ -420,8 +420,9 @@ def _recaption_flags(caption):
     """The describe_locations/describe_absence settings a caption was written with, worked out
     from its wording. A caption with no location words reads the same either way."""
     phrases = [p.rstrip(".") for p in split_phrases(caption.lower())]
+    # A lone "no floor" can be the fallback when absence descriptions are disabled.
     return (any(p.endswith(LOCATIONS) for p in phrases),
-            any(p.startswith("no ") for p in phrases))
+            phrases != ["no floor"] and any(p.startswith("no ") for p in phrases))
 
 
 def _recaption_matches(entry, caption, tools):

@@ -60,11 +60,14 @@ Once the level scenes have been created, they can be assigned captions. Given th
 we are generally more interested in the diversity of LLM-assigned captions when it comes to these levels,
 but you can still assign deterministic captions with this command:
 ```
-python MM_create_ascii_captions.py --dataset Game_MMLV\DATA\MMLV_Levels.json --tileset Game_MMLV\MMLV.json --output Game_MMLV\DATA\MMLV_LevelsAndCaptions-regular.json --caption-mode keyed --caption-key deterministic_captions
+python MMLV_create_ascii_captions.py --dataset Game_MMLV\DATA\MMLV_Levels.json --tileset Game_MMLV\MMLV.json --output Game_MMLV\DATA\MMLV_LevelsAndCaptions-regular.json --caption-mode keyed --caption-key deterministic_captions
 ```
 The use of `--caption-key deterministic_captions` stores the captions differently than in `MM-Simple` and `MM-Full` datasets.
 The one deterministic caption is stored in a list under the key `deterministic_captions`, which makes it easier to combine
 with LLM-generated captions.
+To repair an existing captioned dataset, pass it as `--dataset` and write to a different
+`--output` path. This replaces its deterministic captions while preserving other attributes
+and caption sources.
 
 All of the above steps can be carried out by simply executing a single batch file:
 ```

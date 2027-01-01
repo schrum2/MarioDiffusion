@@ -21,7 +21,7 @@ import util.common_settings as common_settings
 # Bump this whenever a change is meant to alter the captions. Datasets record it under
 # CAPTION_VERSION_KEY so captions/MMLV_caption_match.py can tell whether a dataset's captions still
 # match the captioner that will describe generated levels.
-CAPTIONER_VERSION = 1
+CAPTIONER_VERSION = 2
 CAPTION_VERSION_KEY = "caption_version"
 
 
@@ -1492,6 +1492,12 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
     #print(already_accounted)
     loose_block_phrase = count_caption_phrase(scene, wall_ids, *LOOSE_BLOCK_NAMES, describe_absence=describe_absence, exclude=already_accounted)
     add_to_caption(loose_block_phrase, [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row) if t in wall_ids and (r, c) not in already_accounted])
+
+    # A scene with no described features and no floor still needs a useful caption.
+    if not caption.strip():
+        add_to_caption(describe_floor_occupancy(floor.occupancy if floor else
+                                              [t in non_gap_ids for t in scene[-1]], True),
+                       floor_tiles)
 
     return (caption.strip(), details) if return_details else caption.strip()
 
