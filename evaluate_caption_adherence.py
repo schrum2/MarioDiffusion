@@ -6,6 +6,7 @@ import random
 import numpy as np
 from datetime import datetime
 from level_dataset import LevelDataset, visualize_samples
+from util.caption_sources import rule_based_caption
 import json
 from models.fdm_pipeline import FDMPipeline
 from level_dataset import visualize_samples, convert_to_level_format, samples_to_scenes
@@ -573,7 +574,7 @@ def main():
         # output can be tagged with the source scene its caption came from.
         with open(args.json, "r", encoding="utf-8") as f:
             raw_data = json.load(f)
-        items = expand_mm2_caption_items(raw_data, args.all_captions)
+        items = expand_mm2_caption_items(raw_data, args.all_captions, args.caption_source_keys)
         if not items:
             print(f"Error: no captions found in {args.json}")
             exit(1)
@@ -832,7 +833,7 @@ def expand_caption_items(data, caption_source_keys=None):
     return items
 
 
-def expand_mm2_caption_items(data, all_captions):
+def expand_mm2_caption_items(data, all_captions, caption_source_keys=None):
     """One generation item per caption, each tagged with its source entry.
     With all_captions, every stored caption of an entry ("caption", "caption1",
     ...) becomes an item, so downstream metrics can compare the scenes those
@@ -841,19 +842,25 @@ def expand_mm2_caption_items(data, all_captions):
     for idx, entry in enumerate(data):
         if not isinstance(entry, dict):
             continue
-        captions = [entry["caption"]] if entry.get("caption") else []
-        if all_captions:
+        if caption_source_keys:
+            captions = [(item["prompt"], item["metadata"]["caption_source_key"])
+                        for item in expand_caption_items([entry], caption_source_keys)]
+        else:
+            caption = rule_based_caption(entry)
+            captions = [(caption, None)] if caption else []
+        if all_captions and not caption_source_keys:
             i = 1
             while f"caption{i}" in entry:
-                captions.append(entry[f"caption{i}"])
+                captions.append((entry[f"caption{i}"], None))
                 i += 1
-        for cidx, cap in enumerate(captions):
+        for cidx, (cap, key) in enumerate(captions):
             items.append({
                 "caption": cap,
                 "scene": entry.get("scene"),
                 "source_index": idx,
                 "source_name": entry.get("name"),
                 "caption_index": cidx,
+                "caption_source_key": key,
             })
     return items
 
@@ -925,6 +932,7 @@ def mm2_caption_adherence(args, device, pipe, items, tileset, compute_clip=False
                     "source_index": item["source_index"],
                     "source_name": item["source_name"],
                     "caption_index": item["caption_index"],
+                    "caption_source_key": item.get("caption_source_key"),
                 }
                 # Hamming distance and Jensen-Shannon divergence against the source dataset's
                 # own scene (when it has one), independent of compute_score/compute_clip so

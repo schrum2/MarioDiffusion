@@ -2,12 +2,12 @@ import math
 
 
 def resolve_best_model_criterion(criterion, text_conditional, caption_source_keys, val_json,
-                                 deterministic_caption_key=None):
+                                 include_rule_based_caption=False):
     """AI-generated: Resolve the explicit criterion or the caption-mode default."""
     if criterion is not None:
         return criterion
-    has_llm_sources = any(key != deterministic_caption_key for key in caption_source_keys or [])
-    has_deterministic_source = bool(deterministic_caption_key) or not has_llm_sources
+    has_llm_sources = bool(caption_source_keys)
+    has_deterministic_source = include_rule_based_caption or not has_llm_sources
     if text_conditional and val_json and has_deterministic_source and not has_llm_sources:
         return "caption_score"
     return "val_loss"
@@ -32,12 +32,12 @@ def metric_improved(criterion, val_loss, caption_score, best_val_loss, best_capt
 
 def configure_validation_metrics(criterion, text_conditional, caption_source_keys, val_json,
                                  plot_caption_score, use_clip_score,
-                                 deterministic_caption_key=None):
+                                 include_rule_based_caption=False):
     """AI-generated: Resolve and validate the metrics required for a training run."""
-    has_llm_sources = any(key != deterministic_caption_key for key in caption_source_keys or [])
-    has_deterministic_source = bool(deterministic_caption_key) or not has_llm_sources
+    has_llm_sources = bool(caption_source_keys)
+    has_deterministic_source = include_rule_based_caption or not has_llm_sources
     criterion = resolve_best_model_criterion(
-        criterion, text_conditional, caption_source_keys, val_json, deterministic_caption_key)
+        criterion, text_conditional, caption_source_keys, val_json, include_rule_based_caption)
     if criterion == "caption_score" and has_llm_sources:
         raise ValueError("--best_model_criterion caption_score cannot be used with LLM caption_source_keys")
     if plot_caption_score and not has_deterministic_source:

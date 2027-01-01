@@ -63,7 +63,8 @@ class MMLVSourceCaptionTests(unittest.TestCase):
                  "other_captions": ["preserved"]}
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "captioned.json"
-            save_level_data([entry], TILESET, output, caption_mode="keyed")
+            save_level_data([entry], TILESET, output, caption_mode="keyed",
+                            caption_key="deterministic_captions")
             result = json.loads(output.read_text())[0]
         self.assertEqual(result["deterministic_captions"], ["no floor."])
         self.assertEqual(result["other_captions"], ["preserved"])

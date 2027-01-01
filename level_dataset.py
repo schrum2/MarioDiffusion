@@ -16,6 +16,7 @@ import util.common_settings as common_settings
 from util.size_utils import compute_size_buckets
 import json_to_npz
 import re
+from util.caption_sources import rule_based_caption
 
 # Global variable to store the loaded sprite sheet
 _sprite_sheet = None
@@ -587,7 +588,7 @@ def positive_negative_caption_split(caption, remove_upside_down_pipes, randomize
     return positive_phrases, negative_phrases
 
 class LevelDataset(Dataset):
-    def __init__(self, json_path=None, tokenizer=None, data_as_list=None, shuffle=True, max_length=None, mode="diff_text", augment=True, random_flip=False, limit=-1, num_tiles=common_settings.MARIO_TILE_COUNT, negative_captions=False, block_embeddings=None, multiple_captions=False, caption_source_keys=None, captions_per_key=None, require_captions=True, bucket_levels=False, num_buckets=5, pad_tile_id=None, unet_factor=1, cache_numpy=True, mmap=True, cache_dir=None, deterministic_caption_key=None):
+    def __init__(self, json_path=None, tokenizer=None, data_as_list=None, shuffle=True, max_length=None, mode="diff_text", augment=True, random_flip=False, limit=-1, num_tiles=common_settings.MARIO_TILE_COUNT, negative_captions=False, block_embeddings=None, multiple_captions=False, caption_source_keys=None, captions_per_key=None, require_captions=True, bucket_levels=False, num_buckets=5, pad_tile_id=None, unet_factor=1, cache_numpy=True, mmap=True, cache_dir=None, include_rule_based_caption=False):
         """
             Args:
             json_path (str): Path to JSON file with captions.
@@ -613,11 +614,10 @@ class LevelDataset(Dataset):
                 caption_source_keys source's captions are eligible for selection. If set, a
                 random subset up to this size (sampled without replacement) is chosen once per
                 sample per key at dataset construction time. Sources with fewer captions use all
-                that they have. When deterministic_caption_key is set, this also controls how
-                many phrase-order shuffles of its single caption are made available per sample.
-            deterministic_caption_key (str, optional): Dataset key holding a deterministic
-                caption (string or list). It is sampled separately from caption_source_keys so
-                its phrases can be shuffled while LLM captions remain verbatim.
+                that they have. When include_rule_based_caption is set, this also controls how
+                many phrase-order shuffles of the rule-based caption are available per sample.
+            include_rule_based_caption (bool): Include the single rule-based caption alongside
+                caption_source_keys; its phrases may be shuffled while LLM text remains verbatim.
             require_captions (bool): If True (the default, used for text-conditional training),
                 every item must carry at least one caption from the selected source(s). Set False
                 for unconditional training, where scenes carry no captions: items may omit
@@ -652,19 +652,19 @@ class LevelDataset(Dataset):
         # whose phrases may still be shuffled.
         self.multiple_captions = multiple_captions
         self.caption_source_keys = list(caption_source_keys) if caption_source_keys else None  # list of keys = multi-source mode, None = legacy fields
-        self.deterministic_caption_key = deterministic_caption_key
-        self.select_captions = bool(self.caption_source_keys or deterministic_caption_key) or multiple_captions
-        self.augment = augment and (not self.select_captions or bool(deterministic_caption_key))
+        self.include_rule_based_caption = include_rule_based_caption
+        self.select_captions = bool(self.caption_source_keys) or include_rule_based_caption or multiple_captions
+        self.augment = augment and (not self.select_captions or include_rule_based_caption)
         self.random_flip = random_flip and not self.select_captions
         self.num_tiles = num_tiles
         self.negative_captions = negative_captions
         self.require_captions = require_captions
         self.captions_per_key = captions_per_key  # None = no restriction (all captions from every key available)
-        if (self.caption_source_keys or self.deterministic_caption_key) and self.negative_captions:
+        if self.caption_source_keys and self.negative_captions:
             raise ValueError("Keyed captions are free-form text, not the pos/neg phrase format negative_captions needs")
         if self.captions_per_key is not None:
-            if not self.caption_source_keys and not self.deterministic_caption_key:
-                raise ValueError("captions_per_key requires caption_source_keys or deterministic_caption_key to be set")
+            if not self.caption_source_keys and not self.include_rule_based_caption:
+                raise ValueError("captions_per_key requires caption_source_keys or include_rule_based_caption")
             if self.captions_per_key < 1:
                 raise ValueError(f"captions_per_key must be a positive integer, got {self.captions_per_key}")
         # Complete-level bucketing/padding (see _build_size_buckets, called below).
@@ -730,7 +730,7 @@ class LevelDataset(Dataset):
             random.shuffle(self.data)
 
         self.deterministic_caption_variants = []
-        if (self.shuffle and self.augment and self.deterministic_caption_key
+        if (self.shuffle and self.augment and self.include_rule_based_caption
                 and self.captions_per_key):
             self.deterministic_caption_variants = [
                 [self._augment_caption(caption)
@@ -744,7 +744,7 @@ class LevelDataset(Dataset):
             # should never say there are no upside down pipes too.
             remove_upside_down_pipes = True
             for sample in self.data:
-                caption = sample["caption"]  # access directly so a missing caption raises instead of being masked
+                caption = rule_based_caption(sample)
                 if "upside" in caption:
                     # No problem. Upside down pipes are present
                     remove_upside_down_pipes = False
@@ -864,8 +864,6 @@ class LevelDataset(Dataset):
         """
         for idx, sample in enumerate(self.data):
             for key in self.caption_source_keys or []:
-                if key == self.deterministic_caption_key:
-                    continue
                 value = sample.get(key)
                 if value is None:
                     continue  # sample has no captions under this key; require_captions (if set) handles dropping it
@@ -896,25 +894,23 @@ class LevelDataset(Dataset):
         if self.caption_source_keys:
             options = []
             for key in self.caption_source_keys:
-                if key == self.deterministic_caption_key:
-                    continue
-                value = sample.get(key)
-                if isinstance(value, list):
-                    options.extend(c for c in value if c)
-                elif isinstance(value, str) and value:
-                    options.append(value)  # some source stored a bare string instead of a list
-            options.extend(self._key_caption_options(sample, self.deterministic_caption_key))
+                options.extend(self._key_caption_options(sample, key))
+            if self.include_rule_based_caption:
+                caption = rule_based_caption(sample)
+                if caption:
+                    options.append(caption)
             return options
-        if self.deterministic_caption_key:
-            return self._key_caption_options(sample, self.deterministic_caption_key)
 
         # If there are no caption source keys specified, consider all caption fields
-        options = []
+        caption = rule_based_caption(sample)
+        options = [caption] if caption else []
+        if not self.multiple_captions:
+            return options
         for key, value in sample.items():
-            if key == "caption" or (key.startswith("caption") and key[len("caption"):].isdigit()):
+            if key.startswith("caption") and key[len("caption"):].isdigit():
                 if isinstance(value, str) and value:
                     options.append(value)  # legacy fields: "caption", "caption1", "caption2", ...
-            elif key.endswith("_captions") and isinstance(value, list):
+            elif key != "deterministic_captions" and key.endswith("_captions") and isinstance(value, list):
                 options.extend(c for c in value if isinstance(c, str) and c)  # keyed "<model>_captions" list
         return options
 
@@ -930,13 +926,12 @@ class LevelDataset(Dataset):
         return []
 
     def _deterministic_caption(self, sample):
-        options = self._key_caption_options(sample, self.deterministic_caption_key)
-        return options[0] if options else ""
+        return rule_based_caption(sample)
 
     def _select_caption(self, sample, idx):
         """Picks one caption for this sample. Training (shuffle=True) picks at random, which is
         our augmentation; val/test take the first so the numbers don't jump around."""
-        if self.deterministic_caption_key:
+        if self.include_rule_based_caption:
             groups = []
             if self.shuffle:
                 deterministic = self._deterministic_caption(sample)
@@ -945,10 +940,9 @@ class LevelDataset(Dataset):
                                 if self.deterministic_caption_variants else None)
                     groups.append(("deterministic", variants or [deterministic]))
                 for key in self.caption_source_keys or []:
-                    if key != self.deterministic_caption_key:
-                        options = self._key_caption_options(sample, key)
-                        if options:
-                            groups.append(("llm", options))
+                    options = self._key_caption_options(sample, key)
+                    if options:
+                        groups.append(("llm", options))
                 if groups:
                     kind, options = random.choice(groups)
                     caption = random.choice(options)
@@ -1018,7 +1012,7 @@ class LevelDataset(Dataset):
             augmented_caption = self._select_caption(sample, idx)
         else:
             # Unconditional datasets may omit "caption"; the placeholder is ignored downstream.
-            augmented_caption = self._augment_caption(sample.get("caption", ""))
+            augmented_caption = self._augment_caption(rule_based_caption(sample))
 
         negative_caption = ""
         if self.negative_captions:

@@ -53,12 +53,21 @@ class MMLVDeterministicCaptionTests(unittest.TestCase):
             output = Path(directory) / "output.json"
             for mode in ("keyed", "legacy"):
                 with self.subTest(mode=mode):
-                    save_level_data(entries, TILESET, output, caption_mode=mode)
+                    save_level_data(entries, TILESET, output, caption_mode=mode,
+                                    caption_key="deterministic_captions")
                     result = json.loads(output.read_text())
                     key = "deterministic_captions" if mode == "keyed" else "caption"
                     self.assertEqual(result[0][key], ["no floor."] if mode == "keyed" else "no floor.")
                     self.assertEqual(result[0]["other_captions"], ["preserved"])
                     self.assertEqual(result[0]["caption_version"], CAPTIONER_VERSION)
+
+    def test_keyed_default_is_single_rule_based_caption(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output.json"
+            save_level_data([{"scene": self.scene()}], TILESET, output, caption_mode="keyed")
+            entry = json.loads(output.read_text())[0]
+        self.assertEqual(entry["rule_based_caption"], "no floor.")
+        self.assertEqual(check_dataset([entry], TILESET, sample=0)["captions"], 1)
 
     def test_caption_checker_keeps_absence_descriptions(self):
         scene = self.scene()

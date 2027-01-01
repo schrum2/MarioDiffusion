@@ -84,7 +84,7 @@ def create_dataloaders(json_path, val_json, tokenizer, data_mode, augment, num_t
                        captions_per_key=None,
                        require_captions=True,
                        bucket_levels=False, num_buckets=5, pad_tile_id=None, unet_factor=1,
-                       num_workers=4, pin_memory=False, deterministic_caption_key=None):
+                       num_workers=4, pin_memory=False, include_rule_based_caption=False):
     """
     Create PyTorch dataloaders for training and validation datasets.
 
@@ -110,9 +110,8 @@ def create_dataloaders(json_path, val_json, tokenizer, data_mode, augment, num_t
         captions_per_key (int or None): If set (requires a keyed caption source), restricts each
             source key to up to this many randomly-chosen captions per sample, fixed once at
             dataset construction for both splits. It also controls the number of phrase-order
-            shuffles made for deterministic_caption_key. See LevelDataset for details.
-        deterministic_caption_key (str or None): Optional key containing deterministic
-            captions, whose phrase order can be shuffled during training.
+            shuffles made for the rule-based caption. See LevelDataset for details.
+        include_rule_based_caption (bool): Include the shared rule-based caption source.
         require_captions (bool): True for text-conditional training (every item must have a
             caption from one of its selected sources); False for unconditional training.
         bucket_levels (bool): If True, scenes are variable-size complete levels that get grouped
@@ -140,7 +139,7 @@ def create_dataloaders(json_path, val_json, tokenizer, data_mode, augment, num_t
         multiple_captions=multiple_captions,
         caption_source_keys=caption_source_keys,
         captions_per_key=captions_per_key,
-        deterministic_caption_key=deterministic_caption_key,
+        include_rule_based_caption=include_rule_based_caption,
         require_captions=require_captions, 
         bucket_levels=bucket_levels,
         num_buckets=num_buckets,
@@ -161,7 +160,7 @@ def create_dataloaders(json_path, val_json, tokenizer, data_mode, augment, num_t
             multiple_captions=multiple_captions,
             caption_source_keys=caption_source_keys,
             captions_per_key=captions_per_key,
-            deterministic_caption_key=deterministic_caption_key,
+            include_rule_based_caption=include_rule_based_caption,
             require_captions=require_captions,
             bucket_levels=bucket_levels,
             num_buckets=num_buckets,

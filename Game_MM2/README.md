@@ -63,12 +63,14 @@ train-diffusion.bat 0 MM2 regular MM2 MLM
 
 ### Checkpoint selection and performance
 
-Choose the batch file's caption type to match the training data: `regular` trains on the
-legacy `caption` field, `deterministic` trains on the keyed `deterministic_captions`, `llm`
-trains only on the specified LLM source keys, and `mixed` combines those LLM keys with the
-deterministic key. Deterministic phrases are shuffled during training when `--augment` is
+Choose the batch file's caption type to match the training data: `regular`, `absence`,
+and `negative` train on rule-based captions; `llm` trains only on the specified LLM source
+keys; and `mixed` combines those keys with the same rule-based caption. The shared field is
+`rule_based_caption`; older datasets with `caption` are supported too. `absence` reads
+the `-absence` dataset, `regular` and `negative` read `-regular`, and `llm` and `mixed`
+read `-llm`. Rule-based phrases are shuffled during training when `--augment` is
 enabled; LLM captions are always used verbatim. `num_captions` caps each LLM source and
-selects that many deterministic phrase-order shuffles, so one-caption deterministic sources
+selects that many rule-based phrase-order shuffles, so a single rule-based caption
 can be combined with any number of LLM captions.
 
 Deterministic captions are scored by default when validation is available. If LLM captions
@@ -76,7 +78,7 @@ are also used, adherence scores are plotted for the deterministic captions only,
 best checkpoint and early stopping always use validation loss. LLM-only training uses
 validation loss and does not compute rule-based caption adherence. For direct
 `train_diffusion.py` runs, combine `--caption_source_keys <llm-key...>` with
-`--deterministic_caption_key deterministic_captions` for mixed training; set
+`--include_rule_based_caption` for mixed training; set
 `--best_model_criterion val_loss` when LLM sources are included. When validation data is
 provided, conditional training also tracks and plots text-image and scene-image CLIP
 similarity, and validation loss is plotted at every validation check.

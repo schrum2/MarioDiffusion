@@ -8,7 +8,7 @@ from tqdm.auto import tqdm
 import random
 import numpy as np
 from accelerate import Accelerator
-from level_dataset import visualize_samples, convert_to_level_format
+from level_dataset import LevelDataset, visualize_samples, convert_to_level_format
 from tokenizer import Tokenizer 
 import json
 from datetime import datetime
@@ -36,6 +36,7 @@ import astar.astar_traversability_check
 from util.energy_tracking import track_energy
 from util import run_report
 from util.training_metrics import configure_validation_metrics, metric_improved
+from util.caption_sources import rule_based_caption
 
 
 # REVISION CANDIDATE: mse_loss, reconstruction_loss, and combined_loss are self-contained
@@ -111,9 +112,9 @@ def parse_args():
     parser.add_argument("--batch_size", type=int, default=32, help="Training batch size") # TODO: Consider reducing to 16 to help generalization
     parser.add_argument("--augment", action="store_true", help="Enable data augmentation")
     parser.add_argument("--multiple_captions", action="store_true", help="Each sample stores several captions (legacy 'caption'/'caption1'/... fields or a '<model>_captions' list); select one at random per access instead of phrase-shuffle augmentation. This becomes the only augmentation (phrase shuffling and scene flipping are disabled). Off by default; unconditional and negative-prompt training never select.")
-    parser.add_argument("--caption_source_keys", nargs="+", type=str, default=None, help="Dataset keys holding lists of LLM captions. Training samples from the pooled captions; validation uses the first available caption. Sources with no captions for a sample are skipped. Use --deterministic_caption_key separately to include a phrase-shuffled deterministic caption.")
-    parser.add_argument("--deterministic_caption_key", type=str, default=None, help="Dataset key containing a deterministic caption to include in training. Its phrases are shuffled when --augment is enabled; it may be combined with --caption_source_keys.")
-    parser.add_argument("--captions_per_key", type=int, default=None, help="Maximum number of captions sampled per LLM --caption_source_keys key and per sample (shorter sources use all available captions). When --deterministic_caption_key is set, also makes this many phrase-order shuffles available per sample. Requires --caption_source_keys or --deterministic_caption_key.")
+    parser.add_argument("--caption_source_keys", nargs="+", type=str, default=None, help="Dataset keys holding lists of LLM captions. Sources with no captions for a sample are skipped. Add --include_rule_based_caption to train on both LLM and rule-based captions.")
+    parser.add_argument("--include_rule_based_caption", action="store_true", help="Include the rule_based_caption field (or legacy caption field) with LLM sources. Shuffle its phrases when --augment is enabled.")
+    parser.add_argument("--captions_per_key", type=int, default=None, help="Maximum number of captions sampled per LLM source key and per sample (shorter sources use all available captions). With --include_rule_based_caption, also makes this many rule-based phrase-order shuffles available per sample.")
     parser.add_argument("--complete_levels", action="store_true", help="Treat scenes as variable-size complete levels: group them into --num_buckets size buckets and pad each up to its bucket's shared shape with the null/void tile (--pad_tile_id). Use with datasets built via 'create_megaman_json_data.py --scan_mode whole'.")
     parser.add_argument("--num_buckets", type=int, default=5, help="Number of size buckets when --complete_levels is set.")
     parser.add_argument("--pad_tile_id", type=int, default=None, help="Tile id used to fill the pad region under --complete_levels (the null/void tile). Defaults to the 'null'-descriptor tile resolved from --tileset.")
@@ -390,7 +391,7 @@ def main():
      args.plot_clip_score) = configure_validation_metrics(
         args.best_model_criterion, args.text_conditional, args.caption_source_keys,
         args.val_json, args.plot_validation_caption_score, args.use_clip_score,
-        args.deterministic_caption_key)
+        args.include_rule_based_caption)
     if args.auto_augment and args.best_model_criterion != "caption_score":
         raise ValueError("--auto_augment requires --best_model_criterion caption_score")
     if not args.val_json and args.use_early_stopping:
@@ -431,15 +432,19 @@ def main():
     if args.split_pretrained_sentences and not args.pretrained_language_model:
         raise ValueError("Sentence splitting requires the use of a pretrained language model")
 
-    if args.caption_source_keys or args.deterministic_caption_key:
+    if args.caption_source_keys:
         if args.negative_prompt_training:
             raise ValueError("Keyed captions cannot be combined with --negative_prompt_training")
         if not args.text_conditional:
             raise ValueError("Keyed captions must be combined with --text_conditional")
+        if any(key in ("rule_based_caption", "caption", "deterministic_captions") for key in args.caption_source_keys):
+            raise ValueError("Rule-based captions are not LLM source keys; use --include_rule_based_caption")
+    if args.include_rule_based_caption and not args.text_conditional:
+        raise ValueError("--include_rule_based_caption requires --text_conditional")
 
     if args.captions_per_key is not None:
-        if not args.caption_source_keys and not args.deterministic_caption_key:
-            raise ValueError("--captions_per_key requires --caption_source_keys or --deterministic_caption_key")
+        if not args.caption_source_keys and not args.include_rule_based_caption:
+            raise ValueError("--captions_per_key requires --caption_source_keys or --include_rule_based_caption")
         if args.captions_per_key < 1:
             raise ValueError(f"--captions_per_key must be a positive integer, got {args.captions_per_key}")
 
@@ -451,10 +456,10 @@ def main():
             raise ValueError("--multiple_captions must be combined with --text_conditional")
         elif args.negative_prompt_training:
             raise ValueError("--multiple_captions not compatible with --negative_prompt_training")
-    if args.multiple_captions and args.deterministic_caption_key:
-        raise ValueError("--multiple_captions cannot be combined with --deterministic_caption_key")
+    if args.multiple_captions and args.include_rule_based_caption:
+        raise ValueError("--multiple_captions cannot be combined with --include_rule_based_caption")
 
-    if (args.multiple_captions or (args.caption_source_keys and not args.deterministic_caption_key)) and args.augment:
+    if (args.multiple_captions or (args.caption_source_keys and not args.include_rule_based_caption)) and args.augment:
         # LLM and legacy multi-caption selection does not use phrase-shuffle augmentation.
         print("Note: --augment is ignored while multiple-caption selection is active; caption selection is the only augmentation.")
         args.augment = False
@@ -553,12 +558,28 @@ def main():
                                         multiple_captions=args.multiple_captions,
                                         caption_source_keys=args.caption_source_keys,
                                         captions_per_key=args.captions_per_key,
-                                        deterministic_caption_key=args.deterministic_caption_key,
+                                        include_rule_based_caption=args.include_rule_based_caption,
                                         require_captions=args.text_conditional,
                                         bucket_levels=args.complete_levels, num_buckets=args.num_buckets,
                                         pad_tile_id=pad_tile_id, unet_factor=unet_factor,
                                         num_workers=args.num_workers,
                                         pin_memory=(args.pin_memory and torch.cuda.is_available()))
+
+    caption_score_dataloader = val_dataloader
+    if args.caption_source_keys and args.include_rule_based_caption and args.plot_validation_caption_score:
+        rule_samples = [sample for sample in val_dataloader.dataset.data if rule_based_caption(sample)]
+        if not rule_samples:
+            raise ValueError("Mixed validation requires at least one rule-based caption for adherence scoring")
+        rule_dataset = LevelDataset(
+            data_as_list=rule_samples, tokenizer=tokenizer, shuffle=False, mode=data_mode,
+            augment=False, num_tiles=args.num_tiles, block_embeddings=block_embeddings,
+            bucket_levels=args.complete_levels, num_buckets=args.num_buckets,
+            pad_tile_id=pad_tile_id, unet_factor=unet_factor)
+        caption_score_dataloader = DataLoader(
+            rule_dataset,
+            batch_sampler=gen_train_help.BucketBatchSampler(
+                rule_dataset, args.batch_size, drop_last=False, shuffle=False),
+            num_workers=args.num_workers, pin_memory=(args.pin_memory and torch.cuda.is_available()))
 
     # Persist the BucketBatchSampler's scene shapes alongside the model so post-training
     # tools (evaluate_caption_adherence.py, run_diffusion.py) can randomize generated sizes
@@ -1211,7 +1232,7 @@ def main():
 
                 per_width_scores = {}
                 result = calculate_caption_score_and_samples(
-                    accelerator.device, pipeline, val_dataloader, args.num_inference_timesteps, guidance_scale, args.seed,
+                    accelerator.device, pipeline, caption_score_dataloader, args.num_inference_timesteps, guidance_scale, args.seed,
                     id_to_char=id_to_char, char_to_id=char_to_id, tile_descriptors=tile_descriptors, describe_absence=args.describe_absence,
                     output=False, height=scene_height, width=scene_width,
                     match_scene_width=True, per_width_scores=per_width_scores,

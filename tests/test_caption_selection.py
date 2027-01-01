@@ -13,7 +13,7 @@ class CaptionSelectionTests(unittest.TestCase):
             "scene": [[0]],
             "qwen_captions": ["one LLM caption."],
             "gemma_captions": [f"LLM caption {index}." for index in range(5)],
-            "deterministic_captions": "first phrase. second phrase. third phrase.",
+            "rule_based_caption": "first phrase. second phrase. third phrase.",
         }
         dataset = LevelDataset(
             data_as_list=[sample],
@@ -21,7 +21,7 @@ class CaptionSelectionTests(unittest.TestCase):
             mode="text",
             augment=True,
             caption_source_keys=["qwen_captions", "gemma_captions"],
-            deterministic_caption_key="deterministic_captions",
+            include_rule_based_caption=True,
             captions_per_key=2,
         )
 
@@ -34,14 +34,33 @@ class CaptionSelectionTests(unittest.TestCase):
     def test_deterministic_only_validation_uses_canonical_caption(self):
         caption = "first phrase. second phrase. third phrase."
         dataset = LevelDataset(
-            data_as_list=[{"scene": [[0]], "deterministic_captions": caption}],
+            data_as_list=[{"scene": [[0]], "rule_based_caption": caption}],
             shuffle=False,
             mode="text",
             augment=False,
-            deterministic_caption_key="deterministic_captions",
         )
 
         self.assertEqual(dataset[0], caption)
+
+    def test_negative_prompt_uses_rule_based_caption(self):
+        dataset = LevelDataset(
+            data_as_list=[{"scene": [[0]], "rule_based_caption": "no enemies. a floor."}],
+            shuffle=False, mode="text", augment=False, negative_captions=True,
+        )
+        positive, negative = dataset[0]
+        self.assertIn("floor", positive)
+        self.assertIn("enemies", negative)
+
+    def test_mixed_validation_prefers_rule_based_but_llm_only_ignores_it(self):
+        sample = {"scene": [[0]], "rule_based_caption": "rule.",
+                  "llm_captions": ["LLM."]}
+        mixed = LevelDataset(data_as_list=[dict(sample)], shuffle=False, mode="text",
+                             augment=False, caption_source_keys=["llm_captions"],
+                             include_rule_based_caption=True)
+        llm = LevelDataset(data_as_list=[dict(sample)], shuffle=False, mode="text",
+                           augment=False, caption_source_keys=["llm_captions"])
+        self.assertEqual(mixed[0], "rule.")
+        self.assertEqual(llm[0], "LLM.")
 
     def test_keyed_llm_captions_are_not_phrase_shuffled(self):
         caption = "this is an LLM caption."

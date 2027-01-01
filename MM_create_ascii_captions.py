@@ -471,7 +471,7 @@ def analyze_floor(scene, wall_ids, describe_absence, floor_row=15, ladder_ids=No
 
 
 def generate_captions(dataset_path, tileset_path, output_path, describe_locations, describe_absence,
-                      caption_mode="legacy", caption_key="deterministic_captions"):
+                      caption_mode="legacy", caption_key="rule_based_caption"):
     """Processes the dataset and generates captions for each level scene."""
     # Load dataset
     with open(dataset_path, "r") as f:
@@ -481,11 +481,11 @@ def generate_captions(dataset_path, tileset_path, output_path, describe_location
     print(f"Captioned dataset saved to {output_path}")
 
 def save_level_data(dataset, tileset_path, output_path, describe_locations, describe_absence,
-                    caption_mode="legacy", caption_key="deterministic_captions"):
+                    caption_mode="legacy", caption_key="rule_based_caption"):
     """Add a deterministic caption to every scene.
 
-    "legacy" stores it in the "caption" field; "keyed" stores it as a one-element list under
-    caption_key (default "deterministic_captions"), so a scene can carry captions from several
+    "legacy" stores it in the "caption" field; "keyed" stores it under
+    caption_key (default "rule_based_caption"), so a scene can carry captions from several
     sources at once. Either way every other input attribute is copied through, so passing a
     dataset that already carries metadata or LLM captions accumulates sources rather than
     replacing them.
@@ -511,7 +511,7 @@ def save_level_data(dataset, tileset_path, output_path, describe_locations, desc
         entry = dict(combined_scene) if is_dict else {}
         entry["scene"] = scene
         if caption_mode == "keyed":
-            entry[caption_key] = [caption]
+            entry[caption_key] = caption if caption_key == "rule_based_caption" else [caption]
         else:
             entry["caption"] = caption
         captioned_dataset.append(entry)
@@ -783,11 +783,11 @@ if __name__ == "__main__":
     parser.add_argument("--output", required=True, help="Output JSON file path")
     parser.add_argument("--describe_absence", action="store_true", default=False, help="Indicate when there are no occurrences of an item or structure")
     parser.add_argument("--caption-mode", choices=["legacy", "keyed"], default="legacy",
-                        help="Output schema. 'legacy' (default) writes the single 'caption' field. 'keyed' writes the caption as a "
-                             "one-element list under --caption-key, so a scene can carry captions from several sources at once. Both "
+                        help="Output schema. 'legacy' (default) writes the single 'caption' field. 'keyed' writes a string "
+                             "under rule_based_caption (or a one-element list for another --caption-key). Both "
                              "modes copy all other input attributes (metadata and captions from other sources) to the output.")
-    parser.add_argument("--caption-key", default="deterministic_captions",
-                        help="Key to store the caption list under when --caption-mode keyed. Default: deterministic_captions")
+    parser.add_argument("--caption-key", default="rule_based_caption",
+                        help="Key for the rule-based caption when --caption-mode keyed. Default: rule_based_caption")
     global args
     args = parser.parse_args()
 

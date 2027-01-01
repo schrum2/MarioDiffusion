@@ -31,10 +31,10 @@ class TrainingMetricTests(unittest.TestCase):
         self.assertEqual(configure(None, True, ["llm_captions"], "val.json", False, True),
                          ("val_loss", False, True))
         self.assertEqual(configure(None, True, ["llm_captions"], "val.json", False, True,
-                                   "deterministic_captions"),
+                                   True),
                          ("val_loss", True, True))
         self.assertEqual(configure(None, True, None, "val.json", False, True,
-                                   "deterministic_captions"),
+                                   True),
                          ("caption_score", True, True))
         self.assertEqual(configure("val_loss", True, None, "val.json", False, True),
                          ("val_loss", True, True))
@@ -53,7 +53,7 @@ class TrainingMetricTests(unittest.TestCase):
             (None, True, ["llm_captions"], "val.json", True, True),
             ("caption_score", True, ["llm_captions"], "val.json", False, True),
             ("caption_score", True, ["llm_captions"], "val.json", False, True,
-             "deterministic_captions"),
+             True),
             (None, True, None, "val.json", False, False),
             ("caption_score", False, None, "val.json", False, True),
         ):
@@ -63,11 +63,11 @@ class TrainingMetricTests(unittest.TestCase):
     def test_caption_score_is_plot_only_for_mixed_captions(self):
         self.assertEqual(
             configure_validation_metrics("val_loss", True, ["llm_captions"], "val.json",
-                                         False, True, "deterministic_captions"),
+                                         False, True, True),
             ("val_loss", True, True))
         with self.assertRaises(ValueError):
             configure_validation_metrics("caption_score", True, ["llm_captions"], "val.json",
-                                         False, True, "deterministic_captions")
+                                         False, True, True)
 
     def test_missing_or_nonfinite_metric_does_not_improve(self):
         for value in (None, float("nan"), float("inf"), float("-inf")):
