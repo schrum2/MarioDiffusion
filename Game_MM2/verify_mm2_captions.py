@@ -128,10 +128,37 @@ CHECKS = [
         "     H              ",
         "     HHHHHH         ",
         FLOOR], [], ["staircase"]),
+    ("tall right wall and platform", [
+        "           H        ",
+    ] * 10 + [
+        "          HH        ",
+        "   HHHHHHHHH        ",
+        FLOOR], [], ["staircase"]),
+    ("tall left wall and platform", [
+        "        H           ",
+    ] * 10 + [
+        "        HH          ",
+        "        HHHHHHHHH   ",
+        FLOOR], [], ["staircase"]),
     ("short staircase", [
         "       H            ",
         "      HH            ",
         "     HHH            ",
+        FLOOR], ["hard block staircase"], []),
+    ("descending staircase", [
+        "     H              ",
+        "     HH             ",
+        "     HHH            ",
+        FLOOR], ["hard block staircase"], []),
+    ("staircase with a landing", [
+        "        HHH         ",
+        "       HHHH         ",
+        "     HHHHHH         ",
+        FLOOR], ["hard block staircase"], []),
+    ("staircase with wide steps", [
+        "         HH         ",
+        "       HHHH         ",
+        "     HHHHHH         ",
         FLOOR], ["hard block staircase"], []),
     ("filled in staircase", [
         "        H           ",
