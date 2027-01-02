@@ -20,7 +20,7 @@ CHECKS = [
     # floor
     ("full floor", [FLOOR], ["Full ground floor"], []),
     ("floor with a gap", ["########  ##########"], ["Ground floor with one gap"], []),
-    ("no floor", ["    ####            "], [], ["ground floor"]),
+    ("no floor", ["    ####            ", SKY], [], ["ground floor"]),
 
     # surface shape
     ("ground rising right", [
@@ -284,8 +284,8 @@ def main():
     failed = 0
     for name, rows, should_say, shouldnt_say in CHECKS:
         text = caption(rows)
-        missing = [p for p in should_say if p not in text]
-        extra = [p for p in shouldnt_say if p in text]
+        missing = [p for p in should_say if p.lower() not in text.lower()]
+        extra = [p for p in shouldnt_say if p.lower() in text.lower()]
         if missing or extra:
             failed += 1
             print("FAIL", name)
@@ -311,7 +311,7 @@ def main():
     rows = ["cccccccccccccccccccc", "HHHHHHHHHHHHHHHHHHHH"] + [SKY] * 17 + [FLOOR]
     _, details = assign_caption(make_scene(rows, char_to_id), id_to_char, names, return_details=True, **kinds)
     for phrase, cells in details.items():
-        if phrase.startswith(("Full ceiling", "Ceiling with")) and {r for r, _ in cells} != {1}:
+        if phrase.startswith(("full ceiling", "ceiling with")) and {r for r, _ in cells} != {1}:
             failed += 1
             print("FAIL ceiling cells aren't on row 1")
 
