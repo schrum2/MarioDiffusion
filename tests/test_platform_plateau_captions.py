@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from captions.util import extract_tileset
+from captions.util import extract_tileset, find_surface_lines
 from Game_MM2 import MarioMaker_llm_captions as legacy_llm
 from llm_ascii_to_caption import (
     build_deterministic_captioner, build_system_prompt, deterministic_caption, llm_caption,
@@ -33,10 +33,14 @@ class PlatformPlateauCaptionTests(unittest.TestCase):
         cases = (
             ("floating", {7: range(4, 9)}, True, False),
             ("two blocks", {7: range(4, 6)}, True, False),
-            ("thick floating", {7: range(4, 9), 8: range(4, 9)}, False, True),
+            ("thick floating", {7: range(4, 9), 8: range(4, 9)}, False, False),
             ("grounded", {r: range(4, 9) for r in range(7, 16)}, False, True),
-            ("buried", {6: range(4, 9), 7: range(4, 9), 8: range(4, 9)}, False, True),
-            ("attached shelf", {7: range(4, 9), 8: range(4, 6)}, True, True),
+            ("buried", {6: range(4, 9), 7: range(4, 9), 8: range(4, 9)}, False, False),
+            ("attached shelf", {7: range(4, 9), 8: range(4, 6)}, True, False),
+            ("raised above ground", {
+                9: range(4, 9), 10: range(4, 9),
+                **{r: range(16) for r in range(12, 16)},
+            }, False, True),
             ("top edge", {0: range(4, 9)}, False, False),
             ("bottom edge", {15: range(4, 9)}, False, False),
             ("single block", {7: range(4, 5)}, False, False),
@@ -50,12 +54,40 @@ class PlatformPlateauCaptionTests(unittest.TestCase):
                     self.assertEqual("platform" in caption, platform, caption)
                     self.assertEqual("plateau" in caption, plateau, caption)
 
+    def test_plateau_requires_a_drop_and_height_or_bottom_connection(self):
+        def find(rows):
+            solid = {(row, col) for row, cols in rows.items() for col in cols}
+            return find_surface_lines(16, 16, solid, solid, supported=True)
+
+        ground = {row: range(16) for row in range(12, 16)}
+        self.assertIn((9, 4, 8), find({
+            **ground, 9: range(4, 9), 10: range(4, 9),
+        }))
+        surrounding_ground = {
+            row: (*range(4), *range(9, 16)) for row in (14, 15)
+        }
+        self.assertNotIn((12, 4, 8), find({
+            **surrounding_ground, 12: range(4, 9), 13: range(4, 9),
+        }))
+        self.assertIn((13, 4, 8), find({
+            13: range(4, 9), 14: range(4, 9), 15: range(4, 9),
+        }))
+        self.assertEqual([], find({row: range(16) for row in range(12, 16)}))
+        self.assertEqual([], find({
+            5: range(12), 6: range(5, 8),
+        }))
+        self.assertEqual([], find({
+            0: range(16), 1: range(4, 9), 2: range(4, 9),
+        }))
+
     def test_grounding_and_prompt_reach_backend_for_both_games(self):
         for game, tileset, empty in GAMES:
             _, id_to_char, ids, descriptors = extract_tileset(tileset)
             captioner = build_deterministic_captioner(game, tileset)
-            for rows, expected in (({7: range(4, 9)}, "platform"),
-                                   ({7: range(4, 9), 8: range(4, 9)}, "plateau")):
+            for rows, expected in (
+                    ({7: range(4, 9)}, "platform"),
+                    ({9: range(4, 9), 10: range(4, 9),
+                      **{r: range(16) for r in range(12, 16)}}, "plateau")):
                 with self.subTest(game=game, expected=expected):
                     scene = self.scene(ids, empty, rows)
                     caption = captioner(scene, None)
