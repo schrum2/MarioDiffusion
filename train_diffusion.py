@@ -1,4 +1,5 @@
 import argparse
+import math
 import os
 import sys
 from contextlib import nullcontext
@@ -148,7 +149,11 @@ def parse_args():
     parser.add_argument("--gradient_accumulation_steps", type=int, default=1, help="Gradient accumulation steps")
     parser.add_argument("--use_ema", action="store_true", help="Maintain CPU EMA weights for sampling, evaluation, and the exported model.")
     parser.add_argument("--ema_decay", type=float, default=0.9999, help="Maximum EMA decay (0 <= decay < 1); larger values smooth weights over more optimizer steps. Diffusers gradually increases the decay at the start.")
+    parser.add_argument("--ema_min_decay", type=float, default=0.0, help="Minimum EMA decay after averaging begins (default 0). Must not exceed --ema_decay.")
     parser.add_argument("--ema_update_after_step", type=int, default=0, help="Optimizer steps before EMA averaging begins; weights are copied directly until then.")
+    parser.add_argument("--ema_warmup", action="store_true", help="Use the diffusers power-law EMA decay warmup instead of its default step-based schedule.")
+    parser.add_argument("--ema_inv_gamma", type=float, default=1.0, help="Positive inverse time scale for EMA warmup (default 1); only used with --ema_warmup.")
+    parser.add_argument("--ema_power", type=float, default=2/3, help="Positive exponent for EMA warmup (default 2/3); only used with --ema_warmup.")
     parser.add_argument("--lr_warmup_percentage", type=float, default=0.05, help="Learning rate warmup portion") 
     parser.add_argument("--lr_scheduler_cycles", type=float, default=0.5, help="Number of cycles for the cosine learning rate scheduler")
     parser.add_argument(
@@ -389,8 +394,11 @@ def main():
         args = gen_train_help.update_args_from_config(args, config)
         print("Training will use parameters from the config file.")
 
-    if not 0 <= args.ema_decay < 1 or args.ema_update_after_step < 0:
-        raise ValueError("--ema_decay must be in [0, 1) and --ema_update_after_step must be nonnegative")
+    if (not 0 <= args.ema_min_decay <= args.ema_decay < 1 or args.ema_update_after_step < 0
+            or not math.isfinite(args.ema_inv_gamma) or args.ema_inv_gamma <= 0
+            or not math.isfinite(args.ema_power) or args.ema_power <= 0):
+        raise ValueError("EMA decay must satisfy 0 <= min_decay <= decay < 1, update_after_step "
+                         "must be nonnegative, and warmup parameters must be finite and positive")
 
     # Resolve after loading the config so CLI and JSON overrides have identical behavior.
     # Rule-based adherence is measured only against deterministic captions. When LLM sources
@@ -893,6 +901,9 @@ def main():
     ema_best_caption_score = float('-inf')
     ema_best_epoch = 0
     have_ema_best_checkpoint = False
+    ema_settings = dict(decay=args.ema_decay, min_decay=args.ema_min_decay,
+                        update_after_step=args.ema_update_after_step, use_ema_warmup=args.ema_warmup,
+                        inv_gamma=args.ema_inv_gamma, power=args.ema_power)
     # If resuming training, load the latest checkpoint
     start_epoch = 0
     global_step = 0
@@ -1018,10 +1029,9 @@ def main():
                 ema_state_path = os.path.join(latest_ckpt, "ema_state.pt")
                 if not os.path.exists(ema_state_path):
                     raise ValueError("Cannot resume with --use_ema: checkpoint has no EMA state")
-                ema_model = EMAModel(cpu_parameters(accelerator.unwrap_model(model)), decay=args.ema_decay,
-                                     update_after_step=args.ema_update_after_step)
+                ema_model = EMAModel(cpu_parameters(accelerator.unwrap_model(model)), **ema_settings)
                 ema_model.load_state_dict(torch.load(ema_state_path, map_location="cpu", weights_only=True))
-                if ema_model.decay != args.ema_decay or ema_model.update_after_step != args.ema_update_after_step:
+                if any(getattr(ema_model, key) != value for key, value in ema_settings.items()):
                     raise ValueError("EMA settings must match the resumed checkpoint")
                 ema_best_val_loss = early_stop_state.get("ema_best_val_loss", float('inf'))
                 ema_best_caption_score = early_stop_state.get("ema_best_caption_score", float('-inf'))
@@ -1048,8 +1058,7 @@ def main():
             raise RuntimeError(f"No checkpoint found in {args.output_dir}. Please check the directory or remove it to start fresh.")
 
     if args.use_ema and ema_model is None:
-        ema_model = EMAModel(cpu_parameters(accelerator.unwrap_model(model)), decay=args.ema_decay,
-                             update_after_step=args.ema_update_after_step)
+        ema_model = EMAModel(cpu_parameters(accelerator.unwrap_model(model)), **ema_settings)
             
     # REVISION CANDIDATE: extracted from the inline "Save model every N epochs" block below so
     # that both the periodic save and the new remote checkpoint-stop request (see

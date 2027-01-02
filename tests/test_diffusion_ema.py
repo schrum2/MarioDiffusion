@@ -68,6 +68,7 @@ class EMATrainingTests(unittest.TestCase):
         self.torch.testing.assert_close(resumed.shadow_params[0], self.ema.shadow_params[0])
 
     def test_checkpoint_loader_ignores_ema_siblings(self):
+        from evaluate_tile_distribution import collect_checkpoint_dirs
         from models.pipeline_loader import _latest_checkpoint_with_unet
 
         with tempfile.TemporaryDirectory() as directory:
@@ -75,6 +76,8 @@ class EMATrainingTests(unittest.TestCase):
                 (Path(directory) / name / "unet").mkdir(parents=True)
             self.assertEqual(_latest_checkpoint_with_unet(directory),
                              str(Path(directory) / "checkpoint-1"))
+            self.assertEqual(collect_checkpoint_dirs(directory),
+                             [(1, str(Path(directory) / "checkpoint-1"))])
 
 
 @unittest.skipUnless(importlib.util.find_spec("matplotlib"), "plotting dependencies are not installed")
@@ -92,6 +95,26 @@ class EMAPlotTests(unittest.TestCase):
                                     str(Path(directory) / "plot.png"))
                 labels = [line.get_label() for line in save.call_args.args[0].axes[0].lines]
         self.assertEqual(labels, ["Training", "Validation", "EMA Validation"])
+
+
+@unittest.skipUnless(all(importlib.util.find_spec(name) for name in
+                         ("torch", "diffusers", "transformers", "accelerate", "mario_gpt", "scipy", "matplotlib")),
+                     "training dependencies are not installed")
+class EMACliTests(unittest.TestCase):
+    def test_ema_is_opt_in_and_schedule_is_configurable(self):
+        from unittest.mock import patch
+        from train_diffusion import parse_args
+
+        with patch("sys.argv", ["train_diffusion.py", "--mixed_precision", "no"]):
+            self.assertFalse(parse_args().use_ema)
+        with patch("sys.argv", ["train_diffusion.py", "--mixed_precision", "no", "--use_ema",
+                                "--ema_decay", "0.95", "--ema_min_decay", "0.1",
+                                "--ema_update_after_step", "10", "--ema_warmup",
+                                "--ema_inv_gamma", "2", "--ema_power", "0.75"]):
+            args = parse_args()
+        self.assertTrue(args.use_ema and args.ema_warmup)
+        self.assertEqual((args.ema_decay, args.ema_min_decay, args.ema_update_after_step,
+                          args.ema_inv_gamma, args.ema_power), (0.95, 0.1, 10, 2, 0.75))
 
 
 if __name__ == "__main__":

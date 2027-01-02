@@ -49,7 +49,7 @@ pip install -r requirements.txt
 
 ### EMA training
 
-Pass `--use_ema` to `train_diffusion.py` to maintain an exponential moving average of the UNet weights on the CPU. `--ema_decay` sets the maximum smoothing decay (default `0.9999`); `--ema_update_after_step` delays averaging by that many optimizer updates (default `0`). Diffusers gradually increases the decay, and EMA updates only occur after successful optimizer steps. EMA requires extra CPU memory and a CPU/GPU weight transfer on each update and evaluation.
+Pass `--use_ema` to `train_diffusion.py` to maintain an exponential moving average of the UNet weights on the CPU. `--ema_decay` sets the maximum smoothing decay (default `0.9999`); `--ema_min_decay` sets its floor (default `0`), and `--ema_update_after_step` delays averaging by that many optimizer updates (default `0`). Diffusers gradually increases the decay; `--ema_warmup`, `--ema_inv_gamma`, and `--ema_power` optionally configure its power-law warmup. EMA updates only occur after successful optimizer steps. EMA requires extra CPU memory and a CPU/GPU weight transfer on each update and evaluation.
 
 Validation logs and plots include both raw and EMA metrics. With EMA enabled, early stopping and the exported root pipeline use the EMA checkpoint selected by `--best_model_criterion`; without a valid validation metric, the last EMA weights are exported instead. `best_ema_model_info.json` records that selection. Raw `checkpoint-N`, `checkpoint-best`, and `checkpoint-last` pipelines remain available, alongside `checkpoint-ema-N`, `checkpoint-ema-best`, and `checkpoint-ema-last` pipelines. Resume from the raw numbered checkpoints using the same EMA options so optimizer and EMA state are restored together.
 
