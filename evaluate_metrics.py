@@ -10,7 +10,7 @@ from util.metrics import (
     calculate_phrase_metrics,
 )
 from captions.caption_match import TOPIC_KEYWORDS
-from util.caption_sources import has_rule_based_prompt, rule_based_caption
+from util.caption_sources import caption_source_output_files, has_rule_based_prompt, rule_based_caption
 
 def real_data():
     real_levels_file_path = "Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular.json"
@@ -101,7 +101,7 @@ def evaluate_all_levels(json_file_path, output_file, game, key, debug):
             "total_cannons": cannon_scenes
         }
         
-        if key == "real" or key == "short" or key == "random" or key == "real_full": 
+        if key.startswith("real") or key == "short" or key == "random":
             # With the original dataset, calculate average_min_edit_distance_from_real
             original_dataset_path = os.path.join("datasets", f"{game}_LevelsAndCaptions-regular.json")
             with open(original_dataset_path, "r") as original_file:
@@ -215,11 +215,22 @@ def evaluate_metrics(model_path, game, override, debug=False):
         print(f"Error: Model type not recognized in path - {model_path}")
         raise ValueError(f"Model type not recognized in path: {model_path}")
 
+    if "real" in paths:
+        real_dir = os.path.dirname(paths["real"])
+        paths.update({
+            f"real_{source}": source_path
+            for source, source_path in caption_source_output_files(real_dir).items()
+        })
+
     for key, json_path in paths.items():
         if os.path.isfile(json_path):
             
             if key == "real_full":
                 output_file = os.path.join(os.path.dirname(json_path), "evaluation_metrics_full.json")
+            elif key.startswith("real_"):
+                output_file = os.path.join(
+                    os.path.dirname(json_path), f"evaluation_metrics_{key[len('real_'):]}.json"
+                )
             else:
                 output_file = os.path.join(os.path.dirname(json_path), "evaluation_metrics.json")
             

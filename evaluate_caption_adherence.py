@@ -6,7 +6,7 @@ import random
 import numpy as np
 from datetime import datetime
 from level_dataset import LevelDataset, visualize_samples
-from util.caption_sources import rule_based_caption
+from util.caption_sources import caption_source_filename, rule_based_caption
 import json
 from models.fdm_pipeline import FDMPipeline
 from level_dataset import visualize_samples, convert_to_level_format, samples_to_scenes
@@ -388,8 +388,8 @@ def parse_args():
     parser.add_argument("--batch_size", type=int, default=32, help="Training batch size")
         
     parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility")
-    parser.add_argument("--all_captions", action="store_true", help="Save every requested caption variant in all_levels.json. Without source keys, also includes numbered legacy captions for Mario Maker.")
-    parser.add_argument("--caption_source_keys", nargs="+", type=str, default=None, help="Generate variants for captions under the listed source keys. all_levels.json contains one randomly selected variant per source (or all with --all_captions); the variation summary contains every variant. Also selects fields for --evaluate_dataset.")
+    parser.add_argument("--all_captions", action="store_true", help="Save every requested caption variant in each source-specific all_levels_<key>.json file. Without source keys, also includes numbered legacy captions for Mario Maker.")
+    parser.add_argument("--caption_source_keys", nargs="+", type=str, default=None, help="Generate variants for captions under the listed source keys. Each all_levels_<key>.json contains one random caption from that key per source scene (or all with --all_captions); the variation summary contains every variant. Also selects fields for --evaluate_dataset.")
     parser.add_argument("--evaluate_dataset", action="store_true", help="Score the dataset itself instead of generating from a model: render each entry's 'scene' and compute the text-based CLIP score against its rule-based caption or --caption_source_keys. Use --save_as_json to write the scored dataset back out.")
     parser.add_argument("--inference_steps", type=int, default=common_settings.NUM_INFERENCE_STEPS, help="Number of denoising steps") # Large reduction from the 500 used during training
     parser.add_argument("--guidance_scale", type=float, default=common_settings.GUIDANCE_SCALE, help="Guidance scale for classifier-free guidance")
@@ -594,11 +594,12 @@ def main():
         if avg_scene_clip_score is not None:
             print(f"Average scene CLIP score: {avg_scene_clip_score:.4f}")
         if args.save_as_json:
-            selected, all_levels_indices = select_output_entries(results, args.caption_source_keys and not args.all_captions)
-            out_path = os.path.join(args.output_dir, "all_levels.json")
-            with open(out_path, "w") as f:
-                json.dump(selected, f, indent=4)
-            print(f"Saved {len(selected)} captioned scenes to {out_path}")
+            output_files = selected_output_files(results, args.caption_source_keys, args.all_captions)
+            for filename, selected, _ in output_files:
+                out_path = os.path.join(args.output_dir, filename)
+                with open(out_path, "w") as f:
+                    json.dump(selected, f, indent=4)
+                print(f"Saved {len(selected)} captioned scenes to {out_path}")
 
             if results:
                 summary = summarize_scene_caption_variation(
@@ -608,7 +609,6 @@ def main():
                     clip_model=clip_model,
                     clip_processor=clip_processor,
                     device=device,
-                    all_levels_indices=all_levels_indices,
                 )
                 summary_path = os.path.join(args.output_dir, "all_levels_scene_variation.json")
                 with open(summary_path, "w") as f:
@@ -786,9 +786,10 @@ def main():
                 if metadata:
                     entry.update({k: v for k, v in metadata.items() if k != "caption"})
                 paired.append(entry)
-            selected, all_levels_indices = select_output_entries(paired, args.caption_source_keys and not args.all_captions)
-            with open(os.path.join(args.output_dir, "all_levels.json"), "w") as f:
-                json.dump(selected, f, indent=4)
+            output_files = selected_output_files(paired, args.caption_source_keys, args.all_captions)
+            for filename, selected, _ in output_files:
+                with open(os.path.join(args.output_dir, filename), "w") as f:
+                    json.dump(selected, f, indent=4)
 
             if paired:
                 summary = summarize_scene_caption_variation(
@@ -798,7 +799,6 @@ def main():
                     clip_model=clip_model,
                     clip_processor=clip_processor,
                     device=device,
-                    all_levels_indices=all_levels_indices,
                 )
                 summary_path = os.path.join(args.output_dir, "all_levels_scene_variation.json")
                 with open(summary_path, "w") as f:
@@ -806,20 +806,39 @@ def main():
                 print(f"Saved caption-variation summary to {summary_path}")
 
 
-def select_output_entries(entries, sample_one):
-    """Choose one source key and then one caption per source, retaining summary indices."""
+def select_output_entries(entries, sample_one, caption_key=None):
+    """Choose one caption per source, optionally restricted to one caption source."""
     if not sample_one:
-        return entries, None
+        selected = [(idx, entry) for idx, entry in enumerate(entries)
+                    if caption_key is None or entry.get("caption_key") == caption_key]
+        return [entry for _, entry in selected], {idx: pos for pos, (idx, _) in enumerate(selected)}
     groups = {}
     for idx, entry in enumerate(entries):
+        if caption_key is not None and entry.get("caption_key") != caption_key:
+            continue
         source = entry["source_index"]
-        key = entry["caption_key"]
-        groups.setdefault(source, {}).setdefault(key, []).append(idx)
+        groups.setdefault(source, []).append(idx)
     chosen = []
-    for keys in groups.values():
-        key = random.choice(list(keys))
-        chosen.append(random.choice(keys[key]))
+    for candidates in groups.values():
+        chosen.append(random.choice(candidates))
     return [entries[idx] for idx in chosen], {idx: pos for pos, idx in enumerate(chosen)}
+
+
+def selected_output_files(entries, caption_source_keys, all_captions=False):
+    """Build one output per requested source, sampling captions within that source."""
+    if not caption_source_keys:
+        selected, indices = select_output_entries(entries, False)
+        return [("all_levels.json", selected, indices)]
+
+    filenames = [caption_source_filename(key) for key in caption_source_keys]
+    reserved_names = {"full", "scene_variation"}
+    if len(set(filenames)) != len(filenames) or set(filenames) & reserved_names:
+        raise ValueError("Caption source keys must map to distinct output filenames")
+    return [
+        (f"all_levels_{filename}.json",
+         *select_output_entries(entries, not all_captions, caption_key=key))
+        for key, filename in zip(caption_source_keys, filenames)
+    ]
 
 
 def expand_caption_items(data, caption_source_keys=None):

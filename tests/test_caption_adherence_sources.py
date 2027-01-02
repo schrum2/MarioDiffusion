@@ -6,16 +6,34 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from util.caption_sources import has_rule_based_prompt
+from util.caption_sources import (
+    LEGACY_CAPTION_KEY,
+    caption_source_filename,
+    caption_source_output_files,
+    has_rule_based_prompt,
+)
 
 
 class RuleBasedPromptTests(unittest.TestCase):
     def test_only_rule_based_or_legacy_keys_use_rule_based_matching(self):
+        self.assertEqual(LEGACY_CAPTION_KEY, "caption")
         for key in (None, "caption", "caption2", "rule_based_caption"):
             self.assertTrue(has_rule_based_prompt({"caption_key": key}))
         for key in ("qwen_captions", "caption_model"):
             self.assertFalse(has_rule_based_prompt({"caption_key": key}))
         self.assertFalse(has_rule_based_prompt({"caption_source_key": "gemma"}))
+
+    def test_caption_source_output_filenames_are_safe_and_discoverable(self):
+        self.assertEqual(caption_source_filename("gemma_captions"), "gemma_captions")
+        self.assertEqual(caption_source_filename("gemma4:12b_captions"), "gemma4_12b_captions")
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("all_levels_gemma_captions.json", "all_levels_qwen.json",
+                         "all_levels_full.json", "all_levels_scene_variation.json"):
+                Path(directory, name).touch()
+            self.assertEqual(caption_source_output_files(directory), {
+                "gemma_captions": str(Path(directory, "all_levels_gemma_captions.json")),
+                "qwen": str(Path(directory, "all_levels_qwen.json")),
+            })
 
 
 if importlib.util.find_spec("torch"):
@@ -65,7 +83,9 @@ class CaptionAdherenceSourcesTests(unittest.TestCase):
         with patch.object(evaluation.random, "choice", side_effect=lambda values: values[-1]):
             selected, indices = evaluation.select_output_entries(entries, True)
         self.assertEqual(selected, [entries[2]])
-        self.assertEqual(evaluation.select_output_entries(entries, False), (entries, None))
+        selected_all, indices_all = evaluation.select_output_entries(entries, False)
+        self.assertEqual(selected_all, entries)
+        self.assertEqual(indices_all, {0: 0, 1: 1, 2: 2})
         summary = evaluation.summarize_scene_caption_variation(entries, all_levels_indices=indices)
         group = summary["entries"][0]
         self.assertEqual(group["pair_count"], 3)
@@ -112,16 +132,25 @@ class CaptionAdherenceSourcesTests(unittest.TestCase):
                      patch.object(evaluation, "mm2_caption_tools",
                                   return_value=(lambda scene: "generated", lambda a, b: 1)):
                     evaluation.main()
-                levels = json.loads((root / "output" / "all_levels.json").read_text())
+                gemma_levels = json.loads(
+                    (root / "output" / "all_levels_gemma.json").read_text())
+                qwen_levels = json.loads((root / "output" / "all_levels_qwen.json").read_text())
                 summary = json.loads((root / "output" / "all_levels_scene_variation.json").read_text())
-                self.assertEqual(len(levels), 2)
-                for entry in levels:
-                    source = self.data[entry["source_index"]]
-                    self.assertEqual(entry["prompt"], source[entry["caption_key"]][entry["caption_index"]])
-                    self.assertEqual(entry["rule_based_caption"], "generated")
-                    self.assertNotIn("caption", entry)
-                    self.assertNotIn("score", entry)
-                    self.assertEqual(len(entry["scene"][0]), len(source["scene"][0]))
+                self.assertEqual(len(gemma_levels), 1)
+                self.assertEqual(len(qwen_levels), 2)
+                self.assertFalse((root / "output" / "all_levels.json").exists())
+                for source_key, levels in (("gemma", gemma_levels), ("qwen", qwen_levels)):
+                    for entry in levels:
+                        source = self.data[entry["source_index"]]
+                        self.assertEqual(entry["caption_key"], source_key)
+                        self.assertEqual(
+                            entry["prompt"],
+                            source[source_key][entry["caption_index"]],
+                        )
+                        self.assertEqual(entry["rule_based_caption"], "generated")
+                        self.assertNotIn("caption", entry)
+                        self.assertNotIn("score", entry)
+                        self.assertEqual(len(entry["scene"][0]), len(source["scene"][0]))
                 first = next(group for group in summary["entries"] if group["source_index"] == 0)
                 self.assertEqual(first["caption_count"], 4)
                 self.assertEqual(first["pair_count"], 6)
