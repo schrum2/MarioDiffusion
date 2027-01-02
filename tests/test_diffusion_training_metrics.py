@@ -99,6 +99,8 @@ class CaptionEvaluationTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / "checkpoint-1").mkdir()
+            (Path(directory) / "checkpoint-ema-1").mkdir()
+            (Path(directory) / "checkpoint-ema-best").mkdir()
             args = SimpleNamespace(model_path=directory, json="test.json", game="MMLV",
                                    no_caption_score=True, use_clip_score=False, resume=False,
                                    inference_steps=1, guidance_scale=1.0, seed=42,
@@ -114,6 +116,7 @@ class CaptionEvaluationTests(unittest.TestCase):
                  patch.object(evaluation, "Plotter", side_effect=AssertionError("caption plot created")):
                 evaluation.track_caption_adherence(args, "cpu", object(), None, None, None)
             self.assertFalse(calculate.call_args.kwargs["compute_score"])
+            self.assertEqual(calculate.call_count, 1)
             rows = (Path(directory) / "test_scores_by_epoch.jsonl").read_text().splitlines()
             self.assertIsNone(json.loads(rows[0])["score"])
 

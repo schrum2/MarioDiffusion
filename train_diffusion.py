@@ -1,6 +1,7 @@
 import argparse
 import os
 import sys
+from contextlib import nullcontext
 import torch
 from diffusers import UNet2DModel, UNet2DConditionModel, DDPMScheduler
 from diffusers.optimization import get_cosine_schedule_with_warmup 
@@ -1084,9 +1085,13 @@ def main():
                 pipeline.give_sprite_scaling_factors(sprite_scaling_factors)
         # Wait for all processes to synchronize before saving
         accelerator.wait_for_everyone()
+        if not accelerator.is_main_process:
+            accelerator.wait_for_everyone()
+            return checkpoint_dir
         if ema_only:
             with ema_weights(ema_model, accelerator.unwrap_model(model)):
                 pipeline.save_pretrained(checkpoint_dir)
+            accelerator.wait_for_everyone()
             return checkpoint_dir
         pipeline.save_pretrained(checkpoint_dir)
         if ema_model is not None:
@@ -1138,6 +1143,7 @@ def main():
             }
         with open(os.path.join(checkpoint_dir, "lr_scheduler_config.json"), "w") as f:
             json.dump(scheduler_config, f)
+        accelerator.wait_for_everyone()
         return checkpoint_dir
 
     stop_request_path = os.path.join(args.output_dir, STOP_REQUEST_FILENAME)
@@ -1686,6 +1692,10 @@ def main():
                 f"Caption Score: {caption_result}, "
                 f"Best criterion: {args.best_model_criterion}"
             )
+            if ema_model is not None:
+                ema_loss_result = f"{ema_val_loss:.4f}" if ema_val_loss is not None else "N/A"
+                ema_caption_result = f"{ema_caption_score:.4f}" if ema_caption_score is not None else "N/A"
+                status_message += f", EMA Val Loss: {ema_loss_result}, EMA Caption Score: {ema_caption_result}"
             if args.use_early_stopping:
                 status_message += f", No improvement in {args.best_model_criterion} for {epochs_since_improvement} of {patience} epochs."
         else:
@@ -1703,68 +1713,57 @@ def main():
         if epoch % args.save_image_epochs == 0 or epoch == args.num_epochs - 1:
             # Switch to eval mode
             model.eval()
-            sample_ema = ema_weights(ema_model, accelerator.unwrap_model(model)) if ema_model is not None else None
-            if sample_ema is not None:
-                sample_ema.__enter__()
-            
-            # Create the appropriate pipeline for generation
-            if args.text_conditional:
-                pipeline = TextConditionalDDPMPipeline(
-                    unet=accelerator.unwrap_model(model), 
-                    scheduler=noise_scheduler,
-                    text_encoder=text_encoder,
-                    tokenizer=tokenizer_hf if args.pretrained_language_model else None, 
-                    supports_pretrained_split=args.split_pretrained_sentences, 
-                    block_embeddings=block_embeddings
-                ).to(accelerator.device)
-                                
-                # Use the raw negative captions instead of tokens
-                with torch.no_grad():
-                    samples = pipeline(
-                        batch_size=4,
-                        generator=torch.Generator(device=accelerator.device).manual_seed(args.seed),
-                        num_inference_steps = args.num_inference_timesteps, # Fewer steps needed for inference
-                        output_type="tensor",
-                        height=scene_height,
-                        width=scene_width,
-                        caption=sample_captions,
-                        show_progress_bar=False,
-                        negative_prompt=sample_negative_captions if args.negative_prompt_training else None 
-                    ).images
-            else:
-                # For unconditional generation
-                pipeline = UnconditionalDDPMPipeline(
-                    unet=accelerator.unwrap_model(model), 
-                    scheduler=noise_scheduler, 
-                    block_embeddings=block_embeddings
-                )
-                if sprite_scaling_factors is not None:
-                    pipeline.give_sprite_scaling_factors(sprite_scaling_factors)
+            sample_ema = ema_weights(ema_model, accelerator.unwrap_model(model)) if ema_model is not None else nullcontext()
+            with sample_ema:
+                # Create the appropriate pipeline for generation
+                if args.text_conditional:
+                    pipeline = TextConditionalDDPMPipeline(
+                        unet=accelerator.unwrap_model(model),
+                        scheduler=noise_scheduler,
+                        text_encoder=text_encoder,
+                        tokenizer=tokenizer_hf if args.pretrained_language_model else None,
+                        supports_pretrained_split=args.split_pretrained_sentences,
+                        block_embeddings=block_embeddings
+                    ).to(accelerator.device)
 
-                
-                # Generate sample levels at up to the first four scene shapes present in the dataset
-                # so mixed-size training is benchmarked across sizes. A single-shape dataset loops
-                # once and is unchanged. start_index keeps filenames unique within the one dir.
-                for i, (sh, sw) in enumerate(sample_shapes[:4]):
+                    # Use the raw negative captions instead of tokens
                     with torch.no_grad():
                         samples = pipeline(
-                            batch_size=4// min(len(sample_shapes), 4),  # Divide batch across shapes to keep total samples consistent
-                            height=sh,
-                            width=sw,
+                            batch_size=4,
                             generator=torch.Generator(device=accelerator.device).manual_seed(args.seed),
-                            num_inference_steps = args.num_inference_timesteps, # Fewer steps needed for inference
+                            num_inference_steps=args.num_inference_timesteps,
                             output_type="tensor",
+                            height=scene_height,
+                            width=scene_width,
+                            caption=sample_captions,
                             show_progress_bar=False,
+                            negative_prompt=sample_negative_captions if args.negative_prompt_training else None
                         ).images
-                    visualize_samples(samples, os.path.join(args.output_dir, f"samples_epoch_{epoch}"), start_index = i, game=args.game)
+                else:
+                    pipeline = UnconditionalDDPMPipeline(
+                        unet=accelerator.unwrap_model(model),
+                        scheduler=noise_scheduler,
+                        block_embeddings=block_embeddings
+                    )
+                    if sprite_scaling_factors is not None:
+                        pipeline.give_sprite_scaling_factors(sprite_scaling_factors)
 
-            # Convert one-hot samples to tile indices and visualize
-            # (the unconditional branch already visualizes per width above)
-            # TODO: Add prompt support
-            if args.text_conditional:
-                visualize_samples(samples, os.path.join(args.output_dir, f"samples_epoch_{epoch}"), prompts=sample_captions, game=args.game)
-            if sample_ema is not None:
-                sample_ema.__exit__(None, None, None)
+                    # Generate samples at up to the first four scene shapes.
+                    for i, (sh, sw) in enumerate(sample_shapes[:4]):
+                        with torch.no_grad():
+                            samples = pipeline(
+                                batch_size=4 // min(len(sample_shapes), 4),
+                                height=sh,
+                                width=sw,
+                                generator=torch.Generator(device=accelerator.device).manual_seed(args.seed),
+                                num_inference_steps=args.num_inference_timesteps,
+                                output_type="tensor",
+                                show_progress_bar=False,
+                            ).images
+                        visualize_samples(samples, os.path.join(args.output_dir, f"samples_epoch_{epoch}"), start_index=i, game=args.game)
+
+                if args.text_conditional:
+                    visualize_samples(samples, os.path.join(args.output_dir, f"samples_epoch_{epoch}"), prompts=sample_captions, game=args.game)
 
         # Save model every N epochs
         if epoch % args.save_model_epochs == 0 or epoch == args.num_epochs - 1:
@@ -1849,6 +1848,10 @@ def main():
                 pipeline.give_sprite_scaling_factors(sprite_scaling_factors)
             
         pipeline.save_pretrained(args.output_dir)
+        if ema_model is not None and not have_ema_best_checkpoint and accelerator.is_main_process:
+            with open(os.path.join(args.output_dir, "best_ema_model_info.json"), "w") as f:
+                json.dump({"best_epoch": None, "criterion": args.best_model_criterion if args.val_json else None,
+                           "reason": "No EMA checkpoint had a finite selection metric; exported the last EMA weights."}, f)
         # # Save the final optimizer and learing rate scheduler states??
         # optimizer_path = os.path.join(args.output_dir, "optimizer.pt")
         # torch.save(optimizer.state_dict(), optimizer_path)

@@ -489,6 +489,7 @@ def collect_checkpoint_dirs(model_path):
         (int(d.split("-")[-1]), os.path.join(model_path, d))
         for d in os.listdir(model_path)
         if os.path.isdir(os.path.join(model_path, d)) and d.startswith("checkpoint-")
+        and d[len("checkpoint-"):].isdigit()
     ]
     checkpoint_dirs = sorted(checkpoint_dirs, key=lambda x: x[0])
 
