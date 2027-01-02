@@ -6,6 +6,7 @@ import random
 import numpy as np
 from datetime import datetime
 from level_dataset import LevelDataset, visualize_samples
+from util.caption_sources import rule_based_caption
 import json
 from models.fdm_pipeline import FDMPipeline
 from level_dataset import visualize_samples, convert_to_level_format, samples_to_scenes
@@ -296,7 +297,7 @@ def score_dataset_captions(args, device, clip_model, clip_processor, game):
     cosine similarity.
 
     Which caption field(s) are scored is controlled by --caption_source_keys: if given, each
-    of those keys is scored independently; otherwise the plain "caption" field is used.
+    of those keys is scored independently; otherwise the rule-based caption is used.
 
     For a key whose value is a list of captions (e.g. multiple LLM-generated captions under
     one key), this adds two fields per entry:
@@ -313,8 +314,6 @@ def score_dataset_captions(args, device, clip_model, clip_processor, game):
     with open(args.json, "r", encoding="utf-8") as f:
         data = json.load(f)
 
-    keys_to_score = args.caption_source_keys if args.caption_source_keys else ["caption"]
-
     all_scores = []
     scored_entries = 0
     for entry in tqdm(data, desc="Scoring dataset captions with CLIP"):
@@ -325,7 +324,10 @@ def score_dataset_captions(args, device, clip_model, clip_processor, game):
         if scene is None:
             continue
 
-        keys_present = [key for key in keys_to_score if entry.get(key)]
+        if args.caption_source_keys:
+            keys_present = [key for key in args.caption_source_keys if entry.get(key)]
+        else:
+            keys_present = [None] if rule_based_caption(entry) else []
         if not keys_present:
             continue
 
@@ -336,7 +338,7 @@ def score_dataset_captions(args, device, clip_model, clip_processor, game):
 
         entry_scored = False
         for key in keys_present:
-            value = entry[key]
+            value = entry[key] if key is not None else rule_based_caption(entry)
             is_list = isinstance(value, list)
             captions = value if is_list else [value]
 
@@ -353,7 +355,7 @@ def score_dataset_captions(args, device, clip_model, clip_processor, game):
             valid_scores = [s for s in scores if s is not None]
             avg_score = (sum(valid_scores) / len(valid_scores)) if valid_scores else None
 
-            if key == "caption" and not is_list:
+            if (key is None or key == "caption") and not is_list:
                 # Single-caption case: match the "clip_score" naming already used elsewhere
                 # in this file for one caption/scene pairing, rather than a list + average.
                 entry["clip_score"] = scores[0] if scores else None
@@ -384,8 +386,8 @@ def parse_args():
         
     parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility")
     parser.add_argument("--all_captions", action="store_true", help="Generate a scene for EVERY stored caption of each entry (caption, caption1, caption2, ...), not just the first. Output entries carry source_index/source_name/caption_index so scenes generated from the same source scene can be grouped. Mario Maker only")
-    parser.add_argument("--caption_source_keys", nargs="+", type=str, default=None, help="Generate one scene per caption stored under the listed source keys in the dataset JSON. Each output entry is tagged with the source entry, caption key, and caption index so prompt/scene pairs from the same input scene can be grouped. Also used by --evaluate_dataset to select which caption field(s) to score; defaults to the plain 'caption' field there.")
-    parser.add_argument("--evaluate_dataset", action="store_true", help="Score the dataset itself instead of generating from a model: for each entry's 'scene', render it to an image and compute the text-based CLIP score against its caption(s) (the 'caption' field, or the fields in --caption_source_keys). No --model_path or generation is involved. Use --save_as_json to write the scored dataset back out.")
+    parser.add_argument("--caption_source_keys", nargs="+", type=str, default=None, help="Generate one scene per caption stored under the listed source keys in the dataset JSON. Each output entry is tagged with the source entry, caption key, and caption index. Also used by --evaluate_dataset to select caption fields; defaults to the rule-based caption.")
+    parser.add_argument("--evaluate_dataset", action="store_true", help="Score the dataset itself instead of generating from a model: render each entry's 'scene' and compute the text-based CLIP score against its rule-based caption or --caption_source_keys. Use --save_as_json to write the scored dataset back out.")
     parser.add_argument("--inference_steps", type=int, default=common_settings.NUM_INFERENCE_STEPS, help="Number of denoising steps") # Large reduction from the 500 used during training
     parser.add_argument("--guidance_scale", type=float, default=common_settings.GUIDANCE_SCALE, help="Guidance scale for classifier-free guidance")
     parser.add_argument("--save_as_json", action="store_true", help="Save generated levels as JSON")
@@ -573,7 +575,7 @@ def main():
         # output can be tagged with the source scene its caption came from.
         with open(args.json, "r", encoding="utf-8") as f:
             raw_data = json.load(f)
-        items = expand_mm2_caption_items(raw_data, args.all_captions)
+        items = expand_mm2_caption_items(raw_data, args.all_captions, args.caption_source_keys)
         if not items:
             print(f"Error: no captions found in {args.json}")
             exit(1)
@@ -815,13 +817,15 @@ def expand_caption_items(data, caption_source_keys=None):
                             "source_group_id": source_group_id,
                         },
                     })
-        elif entry.get("caption"):
+        elif rule_based_caption(entry):
+            caption = rule_based_caption(entry)
             items.append({
-                "prompt": entry["caption"],
+                "prompt": caption,
                 "scene": entry.get("scene"),
                 "metadata": {
-                    "caption": entry["caption"],
-                    "caption_source_key": "caption",
+                    "caption": caption,
+                    "caption_source_key": ("rule_based_caption" if entry.get("rule_based_caption")
+                                           else "caption"),
                     "caption_index": 0,
                     "source_index": idx,
                     "source_id": source_name,
@@ -832,7 +836,7 @@ def expand_caption_items(data, caption_source_keys=None):
     return items
 
 
-def expand_mm2_caption_items(data, all_captions):
+def expand_mm2_caption_items(data, all_captions, caption_source_keys=None):
     """One generation item per caption, each tagged with its source entry.
     With all_captions, every stored caption of an entry ("caption", "caption1",
     ...) becomes an item, so downstream metrics can compare the scenes those
@@ -841,19 +845,25 @@ def expand_mm2_caption_items(data, all_captions):
     for idx, entry in enumerate(data):
         if not isinstance(entry, dict):
             continue
-        captions = [entry["caption"]] if entry.get("caption") else []
-        if all_captions:
+        if caption_source_keys:
+            captions = [(item["prompt"], item["metadata"]["caption_source_key"])
+                        for item in expand_caption_items([entry], caption_source_keys)]
+        else:
+            caption = rule_based_caption(entry)
+            captions = [(caption, None)] if caption else []
+        if all_captions and not caption_source_keys:
             i = 1
             while f"caption{i}" in entry:
-                captions.append(entry[f"caption{i}"])
+                captions.append((entry[f"caption{i}"], None))
                 i += 1
-        for cidx, cap in enumerate(captions):
+        for cidx, (cap, key) in enumerate(captions):
             items.append({
                 "caption": cap,
                 "scene": entry.get("scene"),
                 "source_index": idx,
                 "source_name": entry.get("name"),
                 "caption_index": cidx,
+                "caption_source_key": key,
             })
     return items
 
@@ -925,6 +935,7 @@ def mm2_caption_adherence(args, device, pipe, items, tileset, compute_clip=False
                     "source_index": item["source_index"],
                     "source_name": item["source_name"],
                     "caption_index": item["caption_index"],
+                    "caption_source_key": item.get("caption_source_key"),
                 }
                 # Hamming distance and Jensen-Shannon divergence against the source dataset's
                 # own scene (when it has one), independent of compute_score/compute_clip so

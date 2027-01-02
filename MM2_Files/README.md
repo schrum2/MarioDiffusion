@@ -37,13 +37,8 @@ an existing dataset.
 python Game_MM2\MarioMaker_create_ascii_captions.py --dataset dataset.json --tileset Game_MM2\mm2_tileset_we.json --output dataset_captioned.json
 ```
 
-By default the caption lands in the `caption` field. Use `--caption-mode keyed` to
-store it as a list under `--caption-key` instead, so a scene can carry captions
-from several sources at once:
-
-```bat
-python Game_MM2\MarioMaker_create_ascii_captions.py --dataset dataset.json --tileset Game_MM2\mm2_tileset_we.json --output dataset_captioned.json --caption-mode keyed --caption-key deterministic_captions
-```
+The rule-based caption is stored under `rule_based_caption`, allowing a scene to carry
+captions from several sources.
 
 ## LLM captions
 

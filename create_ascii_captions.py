@@ -553,7 +553,7 @@ def save_level_data(dataset, tileset_path, output_path, describe_locations, desc
         captioned_dataset.append({
             "prompt": prompts[i] if prompts else None,
             "scene": scene,
-            "caption": caption
+            "rule_based_caption": caption
         })
 
     # Probably need to fix the VGLC data manually.

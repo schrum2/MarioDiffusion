@@ -62,9 +62,7 @@ but you can still assign deterministic captions with this command:
 ```
 python MMLV_create_ascii_captions.py --dataset Game_MMLV\DATA\MMLV_Levels.json --tileset Game_MMLV\MMLV.json --output Game_MMLV\DATA\MMLV_LevelsAndCaptions-regular.json
 ```
-This stores the deterministic caption in `caption` for regular training. To combine it
-with LLM captions, `--caption-mode keyed --caption-key deterministic_captions` stores
-it in a list under `deterministic_captions` instead.
+This stores one rule-based caption as a string under `rule_based_caption`.
 
 All of the above steps can be carried out by simply executing a single batch file:
 ```
@@ -73,27 +71,29 @@ cd BATCH
 MMLV-data.bat
 ```
 This is a good starting point before generating LLM-based captions for level scenes.
-The batch file produces keyed captions; for regular deterministic training, regenerate
-the regular dataset with the command above before splitting it.
+Split the resulting regular dataset before training.
 
 ## LLM-Generated Captions
 
 ### Checkpoint selection and performance
 
-Choose the batch file's caption type to match the training data: `regular` uses
-deterministic caption adherence on the validation set to select the best model; `llm`
-uses validation loss instead. LLM captions are stored under source keys, which must be
-specified for training and postprocessing. LLM postprocessing skips rule-based caption
-adherence. CLIP scores are tracked separately and do not select the checkpoint.
+Choose the batch file's caption type to match the training data: `regular` trains on
+rule-based captions; `llm` trains only on the specified LLM source keys; and `mixed`
+combines those keys with the rule-based caption. `regular` reads the `-regular` dataset;
+`llm` and `mixed` read `-llm`. Rule-based phrases are shuffled during training when `--augment` is
+enabled; LLM captions are always used verbatim. `num_captions` caps each LLM source and
+selects that many rule-based phrase-order shuffles, so a single rule-based caption
+can be combined with any number of LLM captions.
 
-For direct `train_diffusion.py` runs, explicitly use `--best_model_criterion caption_score`
-for deterministic captions or `--best_model_criterion val_loss` for LLM captions. With
-no explicit criterion, conditional runs with validation and no `--caption_source_keys`
-default to caption adherence; keyed-source and unconditional runs default to loss.
-Caption scoring is automatically enabled for `caption_score`. Early stopping, if enabled,
-uses the chosen criterion. Do not enable `--plot_validation_caption_score` for LLM text;
-when validation data is provided, conditional training tracks and plots text-image and
-scene-image CLIP similarity, and validation loss is plotted at every validation check.
+Deterministic captions are scored by default when validation is available. If LLM captions
+are also used, adherence scores are plotted for the deterministic captions only, but the
+best checkpoint and early stopping always use validation loss. LLM-only training uses
+validation loss and does not compute rule-based caption adherence. For direct
+`train_diffusion.py` runs, use `--caption_source_keys <llm-key...>` for mixed training,
+or add `--llm_only` to exclude rule-based captions; set
+`--best_model_criterion val_loss` when LLM sources are included. When validation data is
+provided, conditional training also tracks and plots text-image and scene-image CLIP
+similarity, and validation loss is plotted at every validation check.
 Without validation, these scores and best-model selection are unavailable; the final
 model uses the last weights. Early stopping and the plateau scheduler require validation.
 
@@ -147,10 +147,15 @@ python split_data.py --json_file Game_MMLV\DATA\MMLV_LevelsAndCaptions-llm.json 
 ```
 Once the data is split, you can use `train-diffusion.bat` like usual:
 ```
-(this command actually needs some work. The "1 yes yes" part is new, and I'm not sure "1" is correct)
-train-diffusion.bat 0 MMLV llm MMLV CLIP single none 0 500 1 yes yes gemma4:12b_captions qwen3.5:9b_captions deterministic_captions
+train-diffusion.bat 0 MMLV mixed MMLV CLIP single none 0 500 5 yes yes gemma4:12b_captions qwen3.5:9b_captions
 ```
-Note that this training command added `deterministic_captions` into the mix along with the LLM-generated captions.
+Use `regular` instead of `mixed` to train only on shuffled rule-based captions,
+or `llm` to train only on the listed LLM sources. The `5` selects up to five captions
+per LLM key and five deterministic phrase-order shuffles per scene.
+For rule-based training from the data created by `MMLV-data.bat`, use:
+```
+train-diffusion.bat 0 MMLV regular MMLV CLIP
+```
 The dataset gets even more interesting when you add captions generated from commercial LLMs. However, using
 a commercial LLM means you have to provide the appropriate API key first.
 

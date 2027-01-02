@@ -120,11 +120,11 @@ This command generates the datasets at widths 16, 32, 64, and 128 and combines a
 
 For conditional training with deterministic captions, the batch file uses validation
 caption adherence to select `checkpoint-best`, as in the original Mario workflow.
-Direct `train_diffusion.py` runs with a validation set and the ordinary `caption` field
+Direct `train_diffusion.py` runs with a validation set and rule-based captions
 do the same; `--best_model_criterion val_loss` selects by loss instead. Early stopping,
 if enabled, uses the selected criterion. With a validation dataset, validation loss and
-both conditional CLIP scores are plotted, while caption adherence is plotted only when
-it is the selected criterion. Without validation, these scores and best-model selection
+both conditional CLIP scores and caption adherence are plotted.
+Without validation, these scores and best-model selection
 are unavailable; the final model uses the last weights. Early stopping and the plateau
 learning-rate scheduler require validation.
 

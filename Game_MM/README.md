@@ -48,13 +48,14 @@ can be replaced with MM-Full to use the full tileset data instead.
 ## Complete training and evaluation sequence
 
 For deterministic captions, the batch file selects `checkpoint-best` by validation
-caption adherence. Direct conditional `train_diffusion.py` runs with a validation set and
-the ordinary `caption` field do the same; use `--best_model_criterion val_loss` to select
-by loss instead. Early stopping, if enabled, uses the selected criterion. With validation,
-loss and both conditional CLIP scores are plotted, while caption adherence is plotted
-only when it is the selected criterion. Without validation, these scores and best-model
-selection are unavailable; the final model uses the last weights. Early stopping and the
-plateau learning-rate scheduler require validation.
+caption adherence. LLM-only training selects by validation loss. When deterministic and
+LLM captions are mixed, adherence is plotted for deterministic captions, but checkpoint
+selection and early stopping use validation loss. Direct `train_diffusion.py` runs follow
+the same defaults; use `--best_model_criterion val_loss` to select by loss during
+deterministic-only training. With validation, loss and both conditional CLIP scores are
+plotted. Without validation, these scores and best-model selection are unavailable; the
+final model uses the last weights. Early stopping and the plateau learning-rate scheduler
+require validation.
 
 When a best checkpoint is selected, the output directory loads it by default. `best_model_info.json` records its
 zero-based epoch, criterion, and validation metrics at that epoch. Use `checkpoint-last`

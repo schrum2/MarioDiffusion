@@ -68,7 +68,7 @@ def extract_captions(entries):
     skipped = 0
 
     for idx, entry in enumerate(entries):
-        caption = entry.get("caption") if isinstance(entry, dict) else None
+        caption = entry.get("rule_based_caption", entry.get("caption")) if isinstance(entry, dict) else None
         if isinstance(caption, str):
             results.append((idx, caption))
         else:

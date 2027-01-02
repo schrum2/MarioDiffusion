@@ -12,6 +12,7 @@ import os
 import numpy as np
 import json
 from tqdm import tqdm
+from util.caption_sources import rule_based_caption
 # Not sure how sound this is, but the idea is that the script 
 # gets imported in different ways depending on whether it's run as a script or imported as a module.
 try:
@@ -240,7 +241,7 @@ def analyze_broken_features_from_data(data: List[Dict], feature: str, as_instanc
     Returns:
         Percentage of scenes with broken feature
     """
-    captions = [entry['caption'] for entry in data if 'caption' in entry] # isolate captions
+    captions = [caption for entry in data if (caption := rule_based_caption(entry))]
     
     if not captions: # Exception handling for no captions
         print(f"Warning: No captions found in data for feature '{feature}'")
@@ -508,7 +509,7 @@ def astar_metrics(
             # Most calls should be a dict, but we should allow for calling this function with just an ascii level, so we add support here
             if isinstance(entry, dict):
                 scene = entry.get("scene")
-                caption = entry.get("caption", None)
+                caption = rule_based_caption(entry) or None
 
                 ascii_level = scene_to_ascii(scene, id_to_char, True)
             else:

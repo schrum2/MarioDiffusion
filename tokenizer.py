@@ -3,6 +3,7 @@ import re
 from collections import Counter
 import pickle
 import argparse
+from util.caption_sources import rule_based_caption
 
 SILENT = 0
 WARNING = 1
@@ -41,7 +42,9 @@ class Tokenizer:
         with open(dataset_path, 'r', encoding='utf-8') as f:
             data = json.load(f)
             for entry in data:
-                caption = entry['caption']
+                caption = rule_based_caption(entry)
+                if not caption:
+                    raise ValueError("Dataset entry is missing a rule-based caption")
                 tokens = self.tokenize(caption)
                 token_counter.update(tokens)
 

@@ -1,9 +1,8 @@
 """Build a multi-caption dataset from an existing single-caption dataset.
 
-Each sample's structured "caption" is split into its period-separated phrases and several
+Each sample's rule-based caption is split into its period-separated phrases and several
 random re-orderings are stored as "caption1", "caption2", ... alongside the unchanged
-"caption". The result follows the multi-caption convention used by llm_ascii_to_caption.py
-(scene + caption + caption1..captionN), but here the alternatives are phrase shuffles of a
+"rule_based_caption". The alternatives are phrase shuffles of a
 single caption rather than distinct descriptions.
 
 This exists as an equivalence test for the --multiple_captions training option: training on
@@ -16,12 +15,13 @@ import argparse
 import json
 import math
 import random
+from util.caption_sources import rule_based_caption
 
 
 def make_caption_orderings(caption, num_captions):
     """Return num_captions versions of caption: the original followed by random phrase orderings.
 
-    The original caption is kept verbatim as the first element (so the stored "caption" field is
+    The original caption is kept verbatim as the first element (so the stored rule-based caption is
     unchanged and other tools keep reading the canonical caption). The remaining elements are
     random orderings of the same phrases, kept distinct from one another when the phrase count
     allows it; once the distinct permutations run out, repeats fill the remaining slots.
@@ -51,12 +51,13 @@ def make_caption_orderings(caption, num_captions):
 def build_multiple_caption_data(data, num_captions):
     new_data = []
     for sample in data:
-        if "caption" not in sample:
-            raise ValueError(f"Sample is missing a 'caption' field: {sample.keys()}")
-        orderings = make_caption_orderings(sample["caption"], num_captions)
+        caption = rule_based_caption(sample)
+        if not caption:
+            raise ValueError(f"Sample is missing a rule-based caption: {sample.keys()}")
+        orderings = make_caption_orderings(caption, num_captions)
         # Preserve every non-caption field (scene, prompt, ...) and overwrite the caption fields.
         new_sample = {k: v for k, v in sample.items() if not _is_caption_key(k)}
-        new_sample["caption"] = orderings[0]
+        new_sample["rule_based_caption"] = orderings[0]
         for i, ordering in enumerate(orderings[1:], start=1):
             new_sample[f"caption{i}"] = ordering
         new_data.append(new_sample)

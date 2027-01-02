@@ -56,7 +56,8 @@ def load_captions_from_json(json_path):
     with open(json_path, 'r', encoding='utf-8') as f:
         data = json.load(f)
     # If the JSON is a list of dicts with a "caption" key
-    captions = [entry["caption"] for entry in data if "caption" in entry]
+    captions = [entry.get("rule_based_caption", entry.get("caption")) for entry in data
+                if entry.get("rule_based_caption") or entry.get("caption")]
     return captions
 
 def creation_of_parameters(caption, max_permutations):

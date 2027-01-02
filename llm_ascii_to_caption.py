@@ -419,7 +419,7 @@ def load_dataset(path: str, char_to_id: dict[str, int]) -> list[tuple[list[list[
           pass): a list of entries, each a dict with a "sample" key holding the 2D integer
           tile-id grid (a "scene" key or a bare grid are also accepted). Any other keys the
           entry carries -- metadata (source_level, scan_mode, data, ...) and captions from
-          earlier sources (deterministic_captions, some_model_captions, ...) -- are returned
+          earlier sources (rule_based_caption, some_model_captions, ...) -- are returned
           as `attrs` so main() can copy them straight through to the output. This is what
           lets a captioned dataset be fed back in to accumulate sources instead of
           replacing them.

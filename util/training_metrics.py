@@ -1,11 +1,14 @@
 import math
 
 
-def resolve_best_model_criterion(criterion, text_conditional, caption_source_keys, val_json):
+def resolve_best_model_criterion(criterion, text_conditional, caption_source_keys, val_json,
+                                 include_rule_based_caption=True):
     """AI-generated: Resolve the explicit criterion or the caption-mode default."""
     if criterion is not None:
         return criterion
-    if text_conditional and val_json and not caption_source_keys:
+    has_llm_sources = bool(caption_source_keys)
+    has_deterministic_source = include_rule_based_caption or not has_llm_sources
+    if text_conditional and val_json and has_deterministic_source and not has_llm_sources:
         return "caption_score"
     return "val_loss"
 
@@ -28,15 +31,22 @@ def metric_improved(criterion, val_loss, caption_score, best_val_loss, best_capt
 
 
 def configure_validation_metrics(criterion, text_conditional, caption_source_keys, val_json,
-                                 plot_caption_score, use_clip_score):
+                                 plot_caption_score, use_clip_score,
+                                 include_rule_based_caption=True):
     """AI-generated: Resolve and validate the metrics required for a training run."""
-    criterion = resolve_best_model_criterion(criterion, text_conditional, caption_source_keys, val_json)
-    if caption_source_keys and (plot_caption_score or criterion == "caption_score"):
-        raise ValueError("--caption_source_keys cannot be combined with --plot_validation_caption_score "
-                         "or --best_model_criterion caption_score")
-    if plot_caption_score and criterion != "caption_score":
-        raise ValueError("--plot_validation_caption_score requires --best_model_criterion caption_score")
-    plot_caption_score = criterion == "caption_score"
+    has_llm_sources = bool(caption_source_keys)
+    has_deterministic_source = include_rule_based_caption or not has_llm_sources
+    criterion = resolve_best_model_criterion(
+        criterion, text_conditional, caption_source_keys, val_json, include_rule_based_caption)
+    if criterion == "caption_score" and has_llm_sources:
+        raise ValueError("--best_model_criterion caption_score cannot be used with LLM caption_source_keys")
+    if plot_caption_score and not has_deterministic_source:
+        raise ValueError("--plot_validation_caption_score requires deterministic captions")
+    if plot_caption_score and not (text_conditional and val_json):
+        raise ValueError("--plot_validation_caption_score requires --text_conditional and --val_json")
+    plot_caption_score = bool(
+        text_conditional and val_json and has_deterministic_source
+    )
     validate_best_model_criterion(criterion, text_conditional, plot_caption_score, val_json)
     if val_json and text_conditional and not use_clip_score:
         raise ValueError("--no_clip_score is incompatible with conditional training; CLIP scores are required")

@@ -5,25 +5,28 @@ import random
 from captions.caption_match import TOPIC_KEYWORDS as MARIO_TOPIC_KEYWORDS
 from captions.LR_caption_match import TOPIC_KEYWORDS as LR_TOPIC_KEYWORDS
 from captions.MM_caption_match import TOPIC_KEYWORDS as MM_TOPIC_KEYWORDS
+from util.caption_sources import rule_based_caption
 
 
 """
 COMMAND LINE: python split_data.py --json_file SMB1_LevelsAndCaptions-regular-test.json --train_pct 0.8 --val_pct 0.1 --test_pct 0.1
 """
 
-# Keys holding deterministically generated captions: "caption" is the legacy single caption,
-# "deterministic_captions" the list written by --caption-mode keyed. These are the only captions
+# Keys holding rule-based captions: "rule_based_caption" is the shared key, while "caption"
+# supports legacy Game_Mario datasets. These are the only captions
 # worded from the fixed topic vocabulary, so they are the only ones coverage can be checked
 # against; captions under any other key come from an LLM, which words scenes freely.
-DETERMINISTIC_CAPTION_KEYS = ("caption", "deterministic_captions")
+DETERMINISTIC_CAPTION_KEYS = ("rule_based_caption", "caption")
 
 
 def caption_text(entry, caption_key):
     """Lowercased text of one entry's captions under caption_key.
 
-    The key holds either a single caption string ("caption") or a list of them
-    ("deterministic_captions"); an entry lacking the key contributes no text.
+    The key holds either a single caption string or a legacy list;
+    an entry lacking the key contributes no text.
     """
+    if caption_key in DETERMINISTIC_CAPTION_KEYS:
+        return rule_based_caption(entry).lower()
     value = entry.get(caption_key)
     if isinstance(value, str):
         return value.lower()
@@ -35,9 +38,8 @@ def caption_text(entry, caption_key):
 def detect_caption_key(dataset):
     """Which deterministic caption key the dataset uses, or None if it carries neither.
 
-    Datasets captioned in "legacy" mode carry a "caption" string; "keyed" mode stores a list under
-    "deterministic_captions" instead. None means the dataset has only LLM-written captions (or no
-    captions), which coverage cannot be checked against.
+    None means the dataset has only LLM-written captions (or no captions), which coverage
+    cannot be checked against.
     """
     present = set()
     for entry in dataset:
@@ -212,8 +214,7 @@ if __name__ == "__main__":
     random.seed(args.seed)
     with open(args.json_file, 'r', encoding='utf-8') as f:
         full_dataset = json.load(f)
-    # Where the deterministic captions live, since --caption-mode keyed stores them under
-    # "deterministic_captions" instead of "caption".
+    # Locate the rule-based caption field, including legacy formats.
     caption_key = detect_caption_key(full_dataset)
     # Choose the correct topic keywords based on the game
     if args.game.lower() == "mario":

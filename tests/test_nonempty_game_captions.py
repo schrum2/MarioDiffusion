@@ -55,17 +55,17 @@ class MMLVSourceCaptionTests(unittest.TestCase):
                 self.assertIn(phrase, caption)
                 self.assertTrue(any((15, 5) in coords for coords in details.values()))
                 self.assertEqual(check_dataset(
-                    [{"scene": scene, "deterministic_captions": [caption]}], TILESET, sample=0
+                    [{"scene": scene, "rule_based_caption": caption}], TILESET, sample=0
                 )["status"], "compatible")
 
     def test_captioned_dataset_replaces_empty_caption_without_losing_other_sources(self):
-        entry = {"scene": self.scene(), "deterministic_captions": [""],
+        entry = {"scene": self.scene(), "rule_based_caption": "",
                  "other_captions": ["preserved"]}
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "captioned.json"
-            save_level_data([entry], TILESET, output, caption_mode="keyed")
+            save_level_data([entry], TILESET, output)
             result = json.loads(output.read_text())[0]
-        self.assertEqual(result["deterministic_captions"], ["no floor."])
+        self.assertEqual(result["rule_based_caption"], "no floor.")
         self.assertEqual(result["other_captions"], ["preserved"])
 
 
@@ -101,7 +101,7 @@ class BrowserCaptionRoutingTests(unittest.TestCase):
             describe_absence=Mock(get=Mock(return_value=False)),
             attr_var=Mock(), redraw=Mock())
         namespace["regenerate_caption"](browser)
-        self.assertEqual(sample["caption"], "caption")
+        self.assertEqual(sample["rule_based_caption"], "caption")
         self.assertNotIn("data", assign.call_args.kwargs)
 
 
