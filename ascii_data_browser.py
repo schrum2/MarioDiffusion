@@ -4,7 +4,8 @@ Tile Dataset Viewer
 
 A Tkinter GUI for browsing tile-based level datasets (Mario, Lode Runner,
 Mega Man variants, Mario Maker 2), inspecting/regenerating their captions,
-and composing several scenes into a single playable/exportable level.
+exporting the current ASCII scene and metadata, and composing several scenes
+into a single playable/exportable level.
 
 The file is organized into the following sections (search for the "# ----"
 banners to jump between them):
@@ -96,6 +97,7 @@ class TileViewer(tk.Tk):
 
         # --- state -----------------------------------------------------
         self.dataset = []
+        self.regenerated_captions = {}
         self.id_to_char = {}
         self.current_sample_idx = 0
         self.current_caption_idx = 0  # which value of the picked attribute is shown
@@ -195,6 +197,7 @@ class TileViewer(tk.Tk):
         frame.pack(pady=2)
         tk.Button(frame, text="Select Dataset", command=self.load_dataset).pack(side=tk.LEFT, padx=2)
         tk.Button(frame, text="Select Tileset", command=self.load_tileset).pack(side=tk.LEFT, padx=2)
+        tk.Button(frame, text="Export Scene as Text", command=self.export_current_scene).pack(side=tk.LEFT, padx=2)
         # A "Load Model" button sat here; removed with the in-browser generation
         # feature (see the commented-out load_model/generate_from_scene methods below).
 
@@ -560,6 +563,7 @@ class TileViewer(tk.Tk):
         try:
             with open(dataset_path, 'r', encoding='utf-8') as f:
                 self.dataset = json.load(f)
+            self.regenerated_captions.clear()
 
             # Datasets usually hold both scenes and captions, but a bare list of
             # scene grids is converted to dict form with an empty caption.
@@ -1126,6 +1130,7 @@ class TileViewer(tk.Tk):
         sample[RULE_BASED_CAPTION_KEY] = caption
         sample['captions'] = [caption]
         sample['details'] = details
+        self.regenerated_captions[self.current_sample_idx] = caption
         # jump the dropdown to the new caption
         self.attr_var.set(RULE_BASED_CAPTION_KEY)
         self.current_caption_idx = 0
@@ -1555,6 +1560,53 @@ class TileViewer(tk.Tk):
             print(f"Composed level saved to {file_path}")
         except Exception as e:
             print(f"Failed to save composed level: {e}")
+
+    def export_current_scene(self):
+        """Save the full ASCII scene, displayed text, and sample metadata."""
+        if not self.dataset:
+            messagebox.showerror("Export Scene", "No scene to export.")
+            return
+
+        sample = self.dataset[self.current_sample_idx]
+        if isinstance(sample, list):
+            sample = {"scene": sample}
+        file_path = filedialog.asksaveasfilename(
+            defaultextension=".txt",
+            filetypes=[("Text files", "*.txt"), ("All files", "*.*")],
+            title="Export Scene as Text",
+            initialfile=f"scene_{self.current_sample_idx + 1}.txt",
+        )
+        if not file_path:
+            return
+
+        scene = "\n".join(
+            "".join(self.id_to_char.get(tile_id, "?") for tile_id in row)
+            for row in sample["scene"]
+        )
+        displayed_label = "prompt" if self.show_prompt and "prompt" in sample else self.attr_var.get()
+        displayed_text = self.caption_text.get("1.0", "end-1c")
+        regenerated_caption = self.regenerated_captions.get(self.current_sample_idx)
+        regenerated_text = (
+            f"Regenerated caption:\n{regenerated_caption}\n\n"
+            if regenerated_caption is not None else ""
+        )
+        metadata = {key: value for key, value in sample.items() if key not in {"scene", "details"}}
+        try:
+            metadata_text = json.dumps(metadata, ensure_ascii=False, indent=2)
+            with open(file_path, "w", encoding="utf-8") as file:
+                file.write(
+                    f"{scene}\n\n"
+                    f"Dataset: {self.dataset_path}\n"
+                    f"Game: {self.game.get()}\n"
+                    f"Sample: {self.current_sample_idx + 1} / {len(self.dataset)}\n"
+                    f"Displayed text ({displayed_label}):\n{displayed_text}\n\n"
+                    f"{regenerated_text}"
+                    f"Sample metadata:\n{metadata_text}\n"
+                )
+        except (OSError, UnicodeError, TypeError, ValueError) as e:
+            messagebox.showerror("Export Scene", f"Failed to export scene:\n{e}")
+            return
+        messagebox.showinfo("Export Scene", f"Scene exported to:\n{file_path}")
 
     def show_canvas_context_menu(self, event):
         if getattr(self, 'show_images', False) and self.current_pil_image is not None:
