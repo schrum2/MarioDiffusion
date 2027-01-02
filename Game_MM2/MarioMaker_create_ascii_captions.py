@@ -123,7 +123,6 @@ BLOCK_SHAPE_NOUNS = {
     "tower": "tower",
     "column": "column",
     "ground block": "wall",
-    "staircase": "staircase",
     "ascending staircase": "ascending staircase",
     "descending staircase": "descending staircase",
     "hollow structure": "structure",
