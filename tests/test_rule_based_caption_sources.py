@@ -7,12 +7,14 @@ from unittest.mock import patch
 import MM_create_ascii_captions as mm_captioner
 import create_ascii_captions as mario_captioner
 import LR_create_ascii_captions as lr_captioner
-from create_multiple_caption_dataset import build_multiple_caption_data
+from generate_prompt_level_pairs import collect_captions
 from Game_MM2 import MarioMaker_create_ascii_captions as mm2_captioner
 from Game_MM2 import MarioMaker_llm_captions as mm2_llm
 from split_data import caption_text, detect_caption_key
 from tokenizer import Tokenizer
-from util.caption_sources import rule_based_caption
+from util.caption_sources import (
+    has_llm_caption_sources, rule_based_caption, rule_based_caption_key,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,12 +24,20 @@ class RuleBasedCaptionSourcesTests(unittest.TestCase):
     def test_shared_field_takes_precedence_over_legacy_formats(self):
         sample = {"rule_based_caption": "New caption.", "caption": "Old caption."}
         self.assertEqual(rule_based_caption(sample), "New caption.")
+        self.assertEqual(rule_based_caption_key(sample), "rule_based_caption")
         self.assertEqual(detect_caption_key([sample]), "rule_based_caption")
         self.assertEqual(caption_text(sample, "rule_based_caption"), "new caption.")
         self.assertEqual(rule_based_caption({"caption": "Legacy."}), "Legacy.")
+        self.assertEqual(rule_based_caption_key({"caption": "Legacy."}), "caption")
         self.assertEqual(caption_text({"caption": "Legacy."}, "rule_based_caption"),
                          "legacy.")
         self.assertEqual(rule_based_caption({"llm_captions": ["LLM."]}), "")
+        self.assertTrue(has_llm_caption_sources([{"gemma_captions": ["LLM."]}]))
+        self.assertTrue(has_llm_caption_sources([{"caption_source_key": "qwen_captions"}]))
+        self.assertFalse(has_llm_caption_sources([
+            {"rule_based_caption": "Rule.", "shuffled_captions": ["Shuffle."]},
+            {"caption": "Legacy."},
+        ]))
 
     def test_tokenizer_builds_vocabulary_from_shared_field(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -37,14 +47,25 @@ class RuleBasedCaptionSourcesTests(unittest.TestCase):
             tokenizer.build_vocab(path)
         self.assertIn("unique", tokenizer.vocab)
 
-    def test_multiple_caption_conversion_accepts_both_rule_based_formats(self):
-        for key in ("caption", "rule_based_caption"):
-            result = build_multiple_caption_data([{"scene": [[0]], key: "First. Second."}], 2)[0]
-            self.assertEqual(result["rule_based_caption"], "First. Second.")
-            self.assertNotIn("caption", result)
-            self.assertEqual(len(result["shuffled_captions"]), 1)
-            self.assertEqual(set(result["shuffled_captions"][0][:-1].split(". ")),
-                             {"First", "Second"})
+    def test_prompt_pairs_only_collect_explicit_caption_sources(self):
+        entries = [
+            {
+                "rule_based_caption": "Rule caption.",
+                "caption": "Legacy caption.",
+                "gemma_captions": ["Gemma one.", "Gemma two."],
+                "caption_version": "v1",
+            },
+            {"caption": "Legacy only."},
+        ]
+        self.assertEqual(
+            collect_captions(entries, ["rule_based_caption", "gemma_captions"]),
+            [
+                ("Rule caption.", "rule_based_caption", 0, 0),
+                ("Gemma one.", "gemma_captions", 0, 0),
+                ("Gemma two.", "gemma_captions", 0, 1),
+                ("Legacy only.", "caption", 1, 0),
+            ],
+        )
 
     def test_mm2_llm_writer_uses_keyed_lists_and_resumes_by_key(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,3 +1,5 @@
+"""Create deterministic, rule-based captions for Mario level scenes."""
+
 import json
 from util.caption_sources import RULE_BASED_CAPTION_KEY
 import sys

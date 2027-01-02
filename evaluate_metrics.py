@@ -1,3 +1,9 @@
+"""Compute level metrics and rule-based caption matching for generated datasets.
+
+Phrase-targeting metrics only apply to rule-based captions; prompts tagged with
+an LLM caption source are excluded from rule-based matching.
+"""
+
 import os
 import json
 import argparse

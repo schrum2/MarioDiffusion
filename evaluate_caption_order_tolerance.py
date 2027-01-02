@@ -1,3 +1,5 @@
+"""Evaluate order invariance for rule-based prompts; LLM-caption datasets are rejected."""
+
 import argparse
 import itertools
 import os
@@ -13,7 +15,9 @@ from verify_data_complete import detect_caption_order_tolerance, find_last_line_
 #import matplotlib.pyplot as plt
 #import matplotlib
 import json
-from util.caption_sources import LEGACY_CAPTION_KEY, rule_based_caption
+from util.caption_sources import (
+    RULE_BASED_CAPTION_KEY, has_llm_caption_sources, rule_based_caption,
+)
 #from tqdm import tqdm
 import re
 
@@ -27,7 +31,7 @@ from models.pipeline_loader import get_pipeline
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Evaluate caption order tolerance for a diffusion model.")
+    parser = argparse.ArgumentParser(description="Evaluate order invariance for rule-based captions.")
     parser.add_argument("--model_path", type=str, required=True, help="Path to the trained diffusion model")
     parser.add_argument("--caption", type=str, required=False, default=None, help="Caption to evaluate, phrases separated by periods")
     parser.add_argument("--tileset", type=str, help="Path to the tileset JSON file")
@@ -56,7 +60,11 @@ def setup_environment(seed):
 def load_captions_from_json(json_path):
     with open(json_path, 'r', encoding='utf-8') as f:
         data = json.load(f)
-    # If the JSON is a list of dicts with a "caption" key
+    if has_llm_caption_sources(data):
+        raise ValueError(
+            "Caption-order tolerance only supports rule-based captions; "
+            f"LLM caption sources were found in {json_path}."
+        )
     captions = [caption for entry in data if (caption := rule_based_caption(entry))]
     return captions
 
@@ -105,7 +113,7 @@ def creation_of_parameters(caption, max_permutations):
         perm_captions = ['.'.join(perm) + '.' for perm in perms]
 
      # Create a list of dicts as expected by LevelDataset
-    caption_data = [{"scene": None, LEGACY_CAPTION_KEY: cap} for cap in perm_captions]
+    caption_data = [{"scene": None, RULE_BASED_CAPTION_KEY: cap} for cap in perm_captions]
 
     # Initialize dataset
     dataset = LevelDataset(

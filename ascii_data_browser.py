@@ -448,7 +448,7 @@ class TileViewer(tk.Tk):
         mirrors current_caption_idx being reset to 0 whenever a sample is
         navigated to, so filtering matches what the user would actually see."""
         if isinstance(sample, list):
-            sample = {"scene": sample, LEGACY_CAPTION_KEY: "No caption available."}
+            sample = {"scene": sample, RULE_BASED_CAPTION_KEY: "No caption available."}
         values = self._selected_values(sample)
         return str(values[0]) if values else ""
 
@@ -564,7 +564,7 @@ class TileViewer(tk.Tk):
             # Datasets usually hold both scenes and captions, but a bare list of
             # scene grids is converted to dict form with an empty caption.
             if isinstance(self.dataset, list) and all(isinstance(item, list) for item in self.dataset):
-                self.dataset = [{'scene': item, LEGACY_CAPTION_KEY: ''} for item in self.dataset]
+                self.dataset = [{'scene': item, RULE_BASED_CAPTION_KEY: ''} for item in self.dataset]
 
             _, self.id_to_char, self.char_to_id, self.tile_descriptors = extract_tileset(tileset_path)
             self.color_map = self._build_color_map()
@@ -605,7 +605,7 @@ class TileViewer(tk.Tk):
 
         if isinstance(sample, list):
             # Fallback for datasets that are bare scene grids with no captions.
-            sample = {"scene": sample, LEGACY_CAPTION_KEY: "No caption available."}
+            sample = {"scene": sample, RULE_BASED_CAPTION_KEY: "No caption available."}
 
         # Refresh the dropdown and grab the picked attribute's value(s) to page through.
         attr_names = self._attribute_names(sample)

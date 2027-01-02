@@ -3,7 +3,7 @@ from tkinter import ttk, filedialog, messagebox
 import subprocess
 import os
 import json
-from util.caption_sources import LEGACY_CAPTION_KEY, rule_based_caption
+from util.caption_sources import rule_based_caption
 import re
 import torch
 import gc
@@ -369,7 +369,7 @@ class CaptionBuilder(ParentBuilder):
                 "width": 4,
                 "height": 4,
                 "output_type": "tensor",
-                LEGACY_CAPTION_KEY: test_prompt
+                "caption": test_prompt
             }
             generator = torch.Generator(self.device).manual_seed(1)
             # Try generating (do not display or store result)
@@ -1226,7 +1226,7 @@ Average Segment Score: {avg_segment_score}"""
             "generation_id": generation_id,
             "image_index": image_index,
             "timestamp": datetime.now().isoformat(timespec="milliseconds"),
-            LEGACY_CAPTION_KEY: prompt,
+            "prompt": prompt,
             "negative_prompt": negative_prompt,
             "parameters": parameters,
             "scene": scene,

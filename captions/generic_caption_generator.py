@@ -4,6 +4,11 @@ import re
 from collections import Counter, defaultdict
 from itertools import combinations
 from typing import Dict, List, Optional, Sequence
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from util.caption_sources import rule_based_caption
 
 # --- Generic English quantity vocabulary (domain independent, not game topics) ---
 
@@ -97,7 +102,11 @@ class _UnionFind:
 
 
 class GenericGrammarGenerator:
-    """Learns topics from a caption corpus and samples random captions from them."""
+    """Imitate the grammar of a rule-based caption corpus with sampled captions.
+
+    Pass captions as text; JSON dataset readers should select rule_based_caption,
+    falling back to the legacy caption field.
+    """
 
     def __init__(self, captions: Sequence[str], seed: int = 512, describe_absence: bool = False):
         if describe_absence:
@@ -218,16 +227,11 @@ class GenericGrammarGenerator:
 
 if __name__ == "__main__":
     import json
-    import os
-    import sys
-
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from util.caption_sources import LEGACY_CAPTION_KEY
 
     path = sys.argv[1] if len(sys.argv) > 1 else "datasets/MM_LevelsAndCaptions-simple.json"
     with open(path) as f:
         data = json.load(f)
-    captions = [item[LEGACY_CAPTION_KEY] for item in data]
+    captions = [caption for item in data if (caption := rule_based_caption(item))]
 
     generator = GenericGrammarGenerator(captions, seed=512)
     print(generator.describe_topics())

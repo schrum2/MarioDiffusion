@@ -1,3 +1,5 @@
+"""Compare Mario captions produced by the rule-based Mario captioner."""
+
 from create_ascii_captions import assign_caption
 
 # Quantity order for scoring partial matches
@@ -120,6 +122,7 @@ def quantity_score(phrase1, phrase2, debug=False):
     return 0.1
 
 def compare_captions(correct_caption, generated_caption, debug=False, return_matches=False):
+    """Compare two Mario rule-based captions by their described topics and quantities."""
     correct_phrases = extract_phrases(correct_caption, debug=debug)
     generated_phrases = extract_phrases(generated_caption, debug=debug)
 

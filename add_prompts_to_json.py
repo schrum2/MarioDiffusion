@@ -1,6 +1,6 @@
 import argparse
 import json
-from util.caption_sources import LEGACY_CAPTION_KEY
+from util.caption_sources import rule_based_caption
 import os
 import shutil
 
@@ -30,7 +30,7 @@ def main():
         print("Number of source file entries match number of target file entries")
                 
     # Extract prompts from the source json
-    prompts = [entry[LEGACY_CAPTION_KEY] for entry in source_data if LEGACY_CAPTION_KEY in entry]
+    prompts = [rule_based_caption(entry) for entry in source_data]
 
     
     # Before we begin, create a copy of all_levels.json and change the name to "all_levels.bak.json"

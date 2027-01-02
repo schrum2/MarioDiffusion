@@ -30,8 +30,9 @@ from tokenizer import Tokenizer
 def load_dataset(path):
     """Load a dataset from a .json (list) or .jsonl file.
 
-    Returns a list of entries. Each entry is typically a dict (with a 'caption' field),
-    but a list of plain caption strings is also supported.
+    Returns a list of entries. Each entry is typically a dict with a
+    ``rule_based_caption`` field (legacy ``caption`` is also supported), but a
+    list of plain caption strings is also supported.
     """
     if not os.path.exists(path):
         raise FileNotFoundError(f"Dataset file does not exist: {path}")
@@ -57,11 +58,10 @@ def load_dataset(path):
 
 
 def extract_captions(entries):
-    """Yield (entry_index, caption_text) for every entry with a usable 'caption' string.
+    """Yield (entry_index, caption_text) for every entry with a usable rule-based caption.
 
-    Both dataset shapes we care about store the text under 'caption':
-    RandomTest entries are `{"caption": ...}` and LevelsAndCaptions entries are
-    `{"prompt", "scene", "caption"}`. Entries that lack a string caption (missing key,
+    New datasets store the text under ``rule_based_caption``; legacy RandomTest
+    entries may use ``caption``. Entries that lack a string caption (missing key,
     null, or wrong type) are skipped and counted so the caller can warn about them --
     handy for catching malformed LLM-generated captions.
     """

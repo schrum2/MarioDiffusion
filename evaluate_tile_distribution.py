@@ -19,6 +19,7 @@ from tqdm.auto import tqdm
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Evaluate tile type distribution across a dataset and/or model checkpoints. "
+                    "Optional caption prompts come from rule_based_caption (or legacy caption). "
                     "Tiles are named by the game's full descriptive tileset (util/descriptive_tilesets.py) "
                     "where one exists (MM-Simple, MM-Full, MMLV, MM2), otherwise by the tileset JSON's "
                     "descriptors (Mario, Lode Runner)."
@@ -36,7 +37,7 @@ def parse_args():
     parser.add_argument("--height", type=int, default=None, help="Height of generated levels (defaults to the --game value)")
     parser.add_argument("--inference_steps", type=int, default=common_settings.NUM_INFERENCE_STEPS, help="Denoising steps")
     parser.add_argument("--guidance_scale", type=float, default=common_settings.GUIDANCE_SCALE, help="Classifier-free guidance scale")
-    parser.add_argument("--captions_json", type=str, default=None, help="Path to a dataset JSON file (list of {\"caption\": ...} entries). If given, a fixed set of captions sampled from it is used to condition generation for every checkpoint, instead of generating unconditionally.")
+    parser.add_argument("--captions_json", type=str, default=None, help="Path to a dataset JSON file with rule_based_caption entries (legacy caption is also supported). If given, a fixed set of those captions conditions generation for every checkpoint, instead of generating unconditionally.")
     args = parser.parse_args()
 
     # Fill in tileset / tile count / dimensions from the chosen game.

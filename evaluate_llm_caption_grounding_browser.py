@@ -11,7 +11,6 @@ panel showing the selected caption and the concepts that supported or hurt its s
 
 import argparse
 import json
-from util.caption_sources import LEGACY_CAPTION_KEY
 
 import tkinter as tk
 
@@ -84,7 +83,7 @@ class GroundingReviewViewer(TileViewer):
     def _selected_values(self, sample):
         """Show caption strings in the inherited caption box for the scores field."""
         if self.attr_var.get() == "scores" and isinstance(sample, dict):
-            return [score.get(LEGACY_CAPTION_KEY, "") for score in sample.get("scores", [])]
+            return [score.get("llm_caption", "") for score in sample.get("scores", [])]
         return super()._selected_values(sample)
 
     def _review_value(self, sample):
@@ -233,7 +232,7 @@ class GroundingReviewViewer(TileViewer):
             f"Base overall = 2 * {coverage} * {precision} / ({coverage} + {precision}) = {base_overall}\n"
             f"Specificity bonus = {specificity_bonus}\n"
             f"Overall = base overall + specificity bonus = {overall}\n\n"
-            f"Caption:\n{score.get(LEGACY_CAPTION_KEY, '')}\n\n"
+            f"Caption:\n{score.get('llm_caption', '')}\n\n"
             f"Scene categories present:\n{names(score.get('present_categories', []))}\n\n"
             f"Categories mentioned:\n{names(score.get('mentioned_categories', []))}\n\n"
             f"Unsupported categories:\n{names(score.get('unsupported_categories', []))}\n\n"
@@ -263,7 +262,7 @@ class GroundingReviewViewer(TileViewer):
             return
         sample = self.dataset[self.current_sample_idx]
         saved_score = self._review_value(sample)
-        caption = saved_score.get(LEGACY_CAPTION_KEY, "") if saved_score else ""
+        caption = saved_score.get("llm_caption", "") if saved_score else ""
         if not caption:
             score = None
         else:
@@ -271,7 +270,7 @@ class GroundingReviewViewer(TileViewer):
                 caption, sample["scene"], self.id_to_char, self.vocabulary,
                 entry_categories(self.grounding_game, sample),
             )
-            score[LEGACY_CAPTION_KEY] = caption
+            score["llm_caption"] = caption
         self.review_text.configure(state=tk.NORMAL)
         self.review_text.delete("1.0", tk.END)
         self.review_text.insert("1.0", self._format_review(score))

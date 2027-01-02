@@ -15,6 +15,7 @@ untested.
 import argparse
 import itertools
 import json
+import math
 import os
 import random
 import statistics
@@ -29,7 +30,6 @@ if _REPO_ROOT not in sys.path:
 import torch
 import torch.nn.functional as F
 
-from create_multiple_caption_dataset import make_caption_orderings
 from models.sentence_transformers_helper import encode, load_pretrained_encoder
 
 # One per encoder family the helper can load. MiniLM is the default for its size.
@@ -63,6 +63,26 @@ def read_caption_sets(path, caption_key, limit=None, expected_captions=5):
 def split_phrases(caption):
     """The same period split split_pretrained_sentences training uses."""
     return [s.strip() for s in caption.split(".") if s.strip()] or [caption]
+
+
+def phrase_orderings(caption, count):
+    """Keep the original and sample distinct phrase orders when available."""
+    body = caption[:-1] if caption.endswith(".") else caption
+    phrases = [phrase for phrase in body.split(". ") if phrase]
+
+    orderings = [caption]
+    seen = {tuple(phrases)}
+    max_distinct = math.factorial(len(phrases)) if len(phrases) <= 8 else None
+    while len(orderings) < count:
+        shuffled = phrases[:]
+        random.shuffle(shuffled)
+        key = tuple(shuffled)
+        exhausted = max_distinct is not None and len(seen) >= max_distinct
+        if key in seen and not exhausted:
+            continue
+        seen.add(key)
+        orderings.append(". ".join(shuffled) + "." if shuffled else caption)
+    return orderings
 
 
 def embed(texts, tokenizer, model, batch_size, device, split=True):
@@ -150,7 +170,7 @@ def ceiling_score(caption_sets, tokenizer, model, batch_size, device, split=True
         return None
     # Same caption count as the real scenes, so the pair counts match
     per_scene = round(statistics.fmean(len(c) for c in caption_sets))
-    shuffled = [make_caption_orderings(caption, per_scene) for caption in usable]
+    shuffled = [phrase_orderings(caption, per_scene) for caption in usable]
     vectors = embed([c for group in shuffled for c in group],
                     tokenizer, model, batch_size, device, split)
     return summarize(shuffled, vectors)

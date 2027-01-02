@@ -25,7 +25,7 @@ for _p in (_HERE, _REPO_ROOT):
         sys.path.insert(0, _p)
 
 from captions.util import extract_tileset
-from util.caption_sources import LEGACY_CAPTION_KEY
+from util.caption_sources import rule_based_caption
 import util.common_settings as common_settings
 from AStarSearch import AStarSearch
 from MarioState import MarioState, BUFFER_WIDTH
@@ -431,13 +431,14 @@ def find_mmlv_spawn_exit(scene, id_to_char):
 # ---------------------------------------------------------------------------
 def load_levels(path):
     """Return a list of (scene, caption) from a dataset list, list of raw scenes,
-    or a single scene/entry."""
+    or a single scene/entry. Captions are optional metadata only: traversability
+    uses scenes and works the same for rule-based, legacy, LLM, or absent captions."""
     with open(path, "r") as f:
         data = json.load(f)
 
     if isinstance(data, dict):
         if "scene" in data:
-            return [(data["scene"], data.get(LEGACY_CAPTION_KEY))]
+            return [(data["scene"], rule_based_caption(data) or None)]
         raise ValueError("JSON object has no 'scene' key")
 
     if isinstance(data, list):
@@ -445,7 +446,7 @@ def load_levels(path):
             return []
         first = data[0]
         if isinstance(first, dict):                       # list of dataset entries
-            return [(e["scene"], e.get(LEGACY_CAPTION_KEY)) for e in data if "scene" in e]
+            return [(e["scene"], rule_based_caption(e) or None) for e in data if "scene" in e]
         if isinstance(first, list) and first and isinstance(first[0], list):
             return [(scene, None) for scene in data]      # list of raw scenes
         return [(data, None)]                             # a single raw scene
@@ -624,6 +625,7 @@ def main():
 
     traversable_count = 0
     untraversable_scenes = [] # stores indexes of untraversable scenes to be returned later, used for filtering weird/untraversable level slices from training sets
+    # Captions are optional metadata here; the path search depends only on scenes.
     for idx, (scene, _caption) in enumerate(levels):
         ok, stats, path_info = evaluate(args.game, scene, id_to_char, tile_descriptors,
                                         args.budget, args.allow_weird_lr, visualize=args.visualize)

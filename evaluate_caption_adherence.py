@@ -7,7 +7,8 @@ import numpy as np
 from datetime import datetime
 from level_dataset import LevelDataset, visualize_samples
 from util.caption_sources import (
-    LEGACY_CAPTION_KEY, RULE_BASED_CAPTION_KEY, caption_source_filename, rule_based_caption,
+    LEGACY_CAPTION_KEY, RULE_BASED_CAPTION_KEY, caption_source_filename,
+    has_rule_based_prompt, rule_based_caption, rule_based_caption_key,
 )
 import json
 from models.fdm_pipeline import FDMPipeline
@@ -360,7 +361,7 @@ def score_dataset_captions(args, device, clip_model, clip_processor, game):
             valid_scores = [s for s in scores if s is not None]
             avg_score = (sum(valid_scores) / len(valid_scores)) if valid_scores else None
 
-            if (key is None or key == LEGACY_CAPTION_KEY) and not is_list:
+            if (key is None or key in (RULE_BASED_CAPTION_KEY, LEGACY_CAPTION_KEY)) and not is_list:
                 # Single-caption case: match the "clip_score" naming already used elsewhere
                 # in this file for one caption/scene pairing, rather than a list + average.
                 entry["clip_score"] = scores[0] if scores else None
@@ -378,7 +379,7 @@ def score_dataset_captions(args, device, clip_model, clip_processor, game):
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Evaluate caption adherence for a pretrained text-conditional diffusion model for tile-based level generation")
+    parser = argparse.ArgumentParser(description="Evaluate rule-based caption adherence and optionally generate from other prompt sources")
     
     # Dataset args
     parser.add_argument("--model_path", type=str, default=None, help="Path to the trained diffusion model. Required unless --evaluate_dataset is set, since that mode scores captions already in --json and never generates from a model.")
@@ -396,7 +397,7 @@ def parse_args():
     parser.add_argument("--inference_steps", type=int, default=common_settings.NUM_INFERENCE_STEPS, help="Number of denoising steps") # Large reduction from the 500 used during training
     parser.add_argument("--guidance_scale", type=float, default=common_settings.GUIDANCE_SCALE, help="Guidance scale for classifier-free guidance")
     parser.add_argument("--save_as_json", action="store_true", help="Save generated levels as JSON")
-    parser.add_argument("--no_caption_score", action="store_true", help="Skip the caption-adherence score calculation and just generate a sample for each prompt.")
+    parser.add_argument("--no_caption_score", action="store_true", help="Skip rule-based caption-adherence scoring and just generate a sample for each prompt. LLM prompts are always excluded from rule-based scores.")
     parser.add_argument("--resume", action="store_true", help="Resume an interrupted checkpoint comparison run")
 
     # CLIP-based alignment scoring (off by default). Complements the deterministic
@@ -786,7 +787,7 @@ def main():
                 if have_js_scores:
                     entry["jensen-shannon"] = js_all_scores[idx]
                 if metadata:
-                    entry.update({k: v for k, v in metadata.items() if k != LEGACY_CAPTION_KEY})
+                    entry.update(metadata)
                 paired.append(entry)
             output_files = selected_output_files(paired, args.caption_source_keys, args.all_captions)
             for filename, selected, _ in output_files:
@@ -869,7 +870,6 @@ def expand_caption_items(data, caption_source_keys=None):
                         "prompt": caption,
                         "scene": entry.get("scene"),
                         "metadata": {
-                            LEGACY_CAPTION_KEY: caption,
                             "caption_key": key,
                             "caption_source_key": key,
                             "caption_index": cidx,
@@ -881,15 +881,13 @@ def expand_caption_items(data, caption_source_keys=None):
                     })
         elif rule_based_caption(entry):
             caption = rule_based_caption(entry)
+            caption_key = rule_based_caption_key(entry)
             items.append({
                 "prompt": caption,
                 "scene": entry.get("scene"),
                 "metadata": {
-                    LEGACY_CAPTION_KEY: caption,
-                    "caption_key": (RULE_BASED_CAPTION_KEY if entry.get(RULE_BASED_CAPTION_KEY)
-                                    else LEGACY_CAPTION_KEY),
-                    "caption_source_key": (RULE_BASED_CAPTION_KEY if entry.get(RULE_BASED_CAPTION_KEY)
-                                           else LEGACY_CAPTION_KEY),
+                    "caption_key": caption_key,
+                    "caption_source_key": caption_key,
                     "caption_index": 0,
                     "source_index": idx,
                     "source_id": source_name,
@@ -906,7 +904,7 @@ def expand_mm2_caption_items(data, all_captions, caption_source_keys=None):
     caption-only (no scene)."""
     if caption_source_keys:
         return [
-            {LEGACY_CAPTION_KEY: item["prompt"], "scene": item["scene"], **item["metadata"]}
+            {"prompt": item["prompt"], "scene": item["scene"], **item["metadata"]}
             for item in expand_caption_items(data, caption_source_keys)
         ]
     items = []
@@ -914,11 +912,11 @@ def expand_mm2_caption_items(data, all_captions, caption_source_keys=None):
         if not isinstance(entry, dict):
             continue
         caption = rule_based_caption(entry)
-        captions = [(caption, RULE_BASED_CAPTION_KEY if entry.get(RULE_BASED_CAPTION_KEY)
-                     else LEGACY_CAPTION_KEY)] if caption else []
+        caption_key = rule_based_caption_key(entry)
+        captions = [(caption, caption_key)] if caption else []
         for cap, key in captions:
             items.append({
-                LEGACY_CAPTION_KEY: cap,
+                "prompt": cap,
                 "scene": entry.get("scene"),
                 "source_index": idx,
                 "source_name": entry.get("name"),
@@ -936,8 +934,9 @@ def mm2_caption_adherence(args, device, pipe, items, tileset, compute_clip=False
     (average score, average clip score, average scene-CLIP score, results); each result carries
     the prompt, scene, its deterministic caption, the score, the clip score (if computed),
     the scene-based CLIP score (when available), and the source metadata. Caption-adherence
-    scoring is skipped when args.no_caption_score is set; avg_score is then None and results
-    omit "score", but still include the generated scene's rule-based caption."""
+    scoring is skipped when args.no_caption_score is set or an item came from an LLM source;
+    avg_score is then None if no rule-based items were scored, and generated entries still
+    include the generated scene's rule-based caption."""
     compute_score = not args.no_caption_score
     assign_caption_fn, compare_captions_fn = mm2_caption_tools(tileset)
 
@@ -953,6 +952,7 @@ def mm2_caption_adherence(args, device, pipe, items, tileset, compute_clip=False
 
     results = []
     score_sum = 0.0
+    score_count = 0
     clip_score_sum = 0.0
     clip_count = 0
     scene_clip_score_sum = 0.0
@@ -967,7 +967,7 @@ def mm2_caption_adherence(args, device, pipe, items, tileset, compute_clip=False
         for start in tqdm(range(0, len(bucket), args.batch_size),
                           desc=f"Generating {height}x{width}", unit="batch"):
             batch = bucket[start:start + args.batch_size]
-            captions = [item[LEGACY_CAPTION_KEY] for item in batch]
+            captions = [item["prompt"] for item in batch]
             generator = torch.Generator(device).manual_seed(int(args.seed))
             with torch.no_grad():
                 samples = pipe(
@@ -988,7 +988,7 @@ def mm2_caption_adherence(args, device, pipe, items, tileset, compute_clip=False
             scenes = samples_to_scenes(samples)
             for idx_in_batch, (item, scene) in enumerate(zip(batch, scenes)):
                 entry = {
-                    "prompt": item[LEGACY_CAPTION_KEY],
+                    "prompt": item["prompt"],
                     "scene": scene,
                     "source_index": item["source_index"],
                     "source_name": item["source_name"],
@@ -1009,16 +1009,17 @@ def mm2_caption_adherence(args, device, pipe, items, tileset, compute_clip=False
                         entry["jensen-shannon"] = js_divergence
                 actual_caption = assign_caption_fn(scene)
                 entry[RULE_BASED_CAPTION_KEY] = actual_caption
-                if compute_score:
-                    score = compare_captions_fn(item[LEGACY_CAPTION_KEY], actual_caption)
+                if compute_score and has_rule_based_prompt(item):
+                    score = compare_captions_fn(item["prompt"], actual_caption)
                     score_sum += score
+                    score_count += 1
                     per_shape_scores.setdefault(shape, []).append(score)
                     entry["score"] = score
                 if compute_clip:
                     sample_image = render_scene_image(samples[idx_in_batch], "MM2")
                     sample_image_embed = compute_clip_image_embedding(sample_image, clip_model, clip_processor, device)
                     clip_image_embeddings.append(sample_image_embed.detach().cpu())
-                    text_embed = compute_clip_text_embedding(item[LEGACY_CAPTION_KEY], clip_model, clip_processor, device)
+                    text_embed = compute_clip_text_embedding(item["prompt"], clip_model, clip_processor, device)
                     clip_text_embeddings.append(text_embed.detach().cpu())
                     clip_score = (sample_image_embed * text_embed).sum(dim=-1).item()
                     entry["clip_score"] = clip_score
@@ -1047,7 +1048,7 @@ def mm2_caption_adherence(args, device, pipe, items, tileset, compute_clip=False
             scores = per_shape_scores[shape]
             print(f"\t{shape[0]}x{shape[1]}: {len(scores)} samples, avg score {sum(scores) / len(scores):.4f}")
 
-    avg_score = (score_sum / len(results)) if compute_score and results else None
+    avg_score = (score_sum / score_count) if compute_score and score_count else None
     avg_clip_score = (clip_score_sum / clip_count) if compute_clip and clip_count else None
     avg_scene_clip_score = (scene_clip_score_sum / scene_clip_count) if compute_clip and scene_clip_count else None
     return avg_score, avg_clip_score, avg_scene_clip_score, results, clip_image_embeddings, clip_text_embeddings
@@ -1284,6 +1285,7 @@ def calculate_caption_score_and_samples(device, pipe, dataloader, inference_step
         random_width = False
 
     score_sum = 0.0
+    score_count = 0
     total_count = 0
     all_samples = []
     all_prompts = []
@@ -1433,9 +1435,13 @@ def calculate_caption_score_and_samples(device, pipe, dataloader, inference_step
                 hamming_all_scores.append(hamming_distance)
                 js_all_scores.append(js_divergence)
 
-                # For LLM/natural-language prompts there is no structured caption to derive or
-                # compare, so just keep the generated sample and move on.
-                if not compute_score:
+                # The rule-based matcher is meaningful only for rule-based prompts.
+                score_this_sample = compute_score and (
+                    batch_metadata is None or has_rule_based_prompt(batch_metadata[i] or {})
+                )
+                if not score_this_sample:
+                    if compute_score:
+                        compare_all_scores.append(None)
                     all_samples.append(samples[i])
                     total_count += 1
                     continue
@@ -1471,6 +1477,7 @@ def calculate_caption_score_and_samples(device, pipe, dataloader, inference_step
 
                 if output: print(f"\tcompare_score: {compare_score}")
                 compare_all_scores.append(compare_score)
+                score_count += 1
 
                 # Record this sample's score against the width it was generated at, so callers
                 # can plot/inspect adherence separately for each scene size.
@@ -1488,7 +1495,7 @@ def calculate_caption_score_and_samples(device, pipe, dataloader, inference_step
 
         if output: print(f"Batch {batch_idx+1}/{len(dataloader)}:")
 
-    avg_score = (score_sum / total_count) if compute_score and total_count else None
+    avg_score = (score_sum / score_count) if compute_score and score_count else None
 
     # CLIP averages are independent of compute_score/game.
     valid_clip_scores = clip_all_scores if clip_all_scores is not None else []

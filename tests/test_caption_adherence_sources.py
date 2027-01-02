@@ -61,7 +61,7 @@ class CaptionAdherenceSourcesTests(unittest.TestCase):
                          [("a", "gemma", 0), ("b", "gemma", 2),
                           ("c", "qwen", 0), ("d", "qwen", 1), ("e", "qwen", 0)])
         mm2 = evaluation.expand_mm2_caption_items(self.data, False, ["gemma", "qwen"])
-        self.assertEqual([(i["caption"], i["caption_key"], i["caption_index"])
+        self.assertEqual([(i["prompt"], i["caption_key"], i["caption_index"])
                           for i in mm2],
                          [("a", "gemma", 0), ("b", "gemma", 2),
                           ("c", "qwen", 0), ("d", "qwen", 1), ("e", "qwen", 0)])
@@ -72,7 +72,7 @@ class CaptionAdherenceSourcesTests(unittest.TestCase):
                           evaluation.expand_mm2_caption_items(self.data, False)],
                          ["rule_based_caption", "caption"])
         numbered = [{"scene": [[0]], "caption": "canonical", "caption1": "obsolete"}]
-        self.assertEqual([i["caption"] for i in evaluation.expand_mm2_caption_items(numbered, True)],
+        self.assertEqual([i["prompt"] for i in evaluation.expand_mm2_caption_items(numbered, True)],
                          ["canonical"])
 
     def test_selection_and_summary_include_all_scenes_and_zero_distances(self):
