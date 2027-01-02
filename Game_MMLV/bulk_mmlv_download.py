@@ -45,6 +45,7 @@ os.makedirs(SAVE_DIR, exist_ok=True)
 
 
 LOG_FILE = os.path.join(SAVE_DIR, "download_log.txt")
+PROGRESS_FILE = os.path.join(SAVE_DIR, "bulk_mmlv_download_progress.jsonl")
 
 # Machine-readable sidecar of the same metadata, keyed by level ID as a string. This is the
 # single master file the training-data pipeline reads (create_megaman_json_data.py), so the
@@ -127,9 +128,6 @@ def fetch(level_id, filename):
     compressed = requests.get(meta["location"], timeout=10).content
     level_data = gzip.decompress(compressed).decode()
 
-    with open(filename, "w", encoding="utf-8") as f:
-        f.write(level_data)
-
     with open(LOG_FILE, "a", encoding="utf-8") as f:
         f.write(f"Level ID: {level_id}\n")
         f.write(f"Name: {name}\n")
@@ -150,21 +148,74 @@ def fetch(level_id, filename):
         "likes": likes,
         "dislikes": dislikes,
     }
-    with open(METADATA_FILE, "w", encoding="utf-8") as f:
+    with open(METADATA_FILE + ".tmp", "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
+    os.replace(METADATA_FILE + ".tmp", METADATA_FILE)
+    with open(filename + ".tmp", "w", encoding="utf-8") as f:
+        f.write(level_data)
+    os.replace(filename + ".tmp", filename)
     return "downloaded"
 
 
 downloaded = 0
 failed = 0
-level_id = next_id(None) if args.random_ids else args.start_id
+pending = None
+last_id = None
+options = {
+    "target": args.target,
+    "start_id": args.start_id,
+    "random_ids": args.random_ids,
+    "force": args.force,
+}
+
+if os.path.exists(PROGRESS_FILE):
+    while True:
+        choice = input("An unfinished bulk download was found. Resume it? [y/n] ").strip().lower()
+        if choice in ("y", "yes", "n", "no"):
+            break
+        print("Please enter y or n.")
+    if choice in ("n", "no"):
+        os.remove(PROGRESS_FILE)
+    else:
+        # A crash can leave a partial final JSON line. Discard only that unfinished record.
+        with open(PROGRESS_FILE, "rb+") as f:
+            data = f.read()
+            end = data.rfind(b"\n") + 1
+            f.truncate(end)
+        records = [json.loads(line) for line in data[:end].splitlines()]
+        if not records or records[0] != {"options": options}:
+            sys.exit("Checkpoint options do not match this command. Run the original command or start fresh.")
+        for record in records[1:]:
+            if "start" in record:
+                pending = record
+                tried.add(record["start"])
+            else:
+                downloaded += record["downloaded"]
+                failed += record["failed"]
+                last_id = pending["start"]
+                pending = None
+        print(f"Resuming: {downloaded}/{TARGET_DOWNLOADS} levels already completed; {failed} failed.")
+
+
+def save_progress(record):
+    with open(PROGRESS_FILE, "a", encoding="utf-8") as f:
+        f.write(json.dumps(record) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+if not os.path.exists(PROGRESS_FILE):
+    save_progress({"options": options})
+
+level_id = (pending["start"] if pending else
+            next_id(last_id) if args.random_ids or last_id is not None else args.start_id)
 
 # Progress toward the target number of valid downloads. The loop scans many level IDs that get
 # skipped (missing, low downloads, bad rating), so the bar tracks successful downloads, not
 # iterations; set_postfix surfaces the id currently being scanned and the failure count so the
 # bar still shows life during long stretches with no new download. --show_downloads disables
 # the bar and restores the original per-level status prints.
-pbar = tqdm(total=TARGET_DOWNLOADS, desc="Downloading levels", unit="level", disable=args.show_downloads)
+pbar = tqdm(total=TARGET_DOWNLOADS, initial=downloaded, desc="Downloading levels", unit="level", disable=args.show_downloads)
 
 while downloaded < TARGET_DOWNLOADS and level_id is not None:
 
@@ -172,42 +223,45 @@ while downloaded < TARGET_DOWNLOADS and level_id is not None:
 
     filename = os.path.join(SAVE_DIR, f"{level_id}.mmlv")
 
-    already_downloaded = os.path.exists(filename)
-    if already_downloaded and not args.force:
+    if pending is None:
+        pending = {"start": level_id, "already_downloaded": os.path.exists(filename)}
+        save_progress(pending)
+    already_downloaded = pending["already_downloaded"]
+    recovered_download = not already_downloaded and os.path.exists(filename)
+    if (already_downloaded and not args.force) or recovered_download:
         status(f"Already exists: {level_id}")
-        # No request was made, so there is nothing to wait out.
-        level_id = next_id(level_id)
-        continue
+        result = "existing"
+    else:
+        try:
+            result = fetch(level_id, filename)
+        except Exception as e:
+            tqdm.write(f"[ERROR] {level_id} → {e}")
+            result = "failed"
 
-    try:
-        result = fetch(level_id, filename)
-    except Exception as e:
-        # Errors are rare and worth surfacing even in bar mode, so route them through tqdm.write
-        # (rather than status()) so they show regardless of --show_downloads.
-        tqdm.write(f"[ERROR] {level_id} → {e}")
-        result = "failed"
-
-    if result == "failed":
-        failed += 1
-    elif result == "downloaded":
-        # Forced overwrites of already-present levels are updates, not new downloads, so
-        # they don't count toward the target.
-        if already_downloaded:
-            status(f"Updated: {level_id}")
-        else:
-            downloaded += 1
-            pbar.update(1)
-            status(f"Downloaded: {level_id} ({downloaded}/{TARGET_DOWNLOADS})")
+    counted = already_downloaded or result in ("downloaded", "existing")
+    save_progress({"downloaded": int(counted), "failed": int(result == "failed")})
+    downloaded += int(counted)
+    failed += int(result == "failed")
+    if counted:
+        pbar.update(1)
+        label = "Updated" if already_downloaded and result == "downloaded" else (
+            "Downloaded" if result == "downloaded" else "Progress")
+        status(f"{label}: {level_id} ({downloaded}/{TARGET_DOWNLOADS})")
+    pending = None
 
     # Every id that reached the API waits before the next one, rejected or not, so a run of
     # missing or filtered-out ids doesn't fire requests back to back.
-    level_id = next_id(level_id)
-    time.sleep(0.5)
+    if result != "existing":
+        time.sleep(0.5)
+    if downloaded < TARGET_DOWNLOADS:
+        level_id = next_id(level_id)
 
 pbar.close()
 
-if level_id is None:
+if downloaded >= TARGET_DOWNLOADS:
+    os.remove(PROGRESS_FILE)
+elif level_id is None:
     print(f"\nEvery level id from {MMLV_MIN_ID} to {MMLV_MAX_ID} has been tried.")
-print("\nFinished")
+print("\nFinished" if downloaded >= TARGET_DOWNLOADS else "\nIncomplete")
 print("Downloaded:", downloaded)
 print("Failed:", failed)
