@@ -1,4 +1,5 @@
 import json
+from util.caption_sources import RULE_BASED_CAPTION_KEY
 import sys
 import os
 from captions.util import extract_tileset, describe_quantity, count_caption_phrase, flood_fill
@@ -500,7 +501,7 @@ def save_level_data(dataset, tileset_path, output_path, describe_locations, desc
         # through; only the scene/caption fields below are (re)written.
         entry = dict(combined_scene) if is_dict else {}
         entry["scene"] = scene
-        entry["rule_based_caption"] = caption
+        entry[RULE_BASED_CAPTION_KEY] = caption
         captioned_dataset.append(entry)
 
     # Save new dataset with captions

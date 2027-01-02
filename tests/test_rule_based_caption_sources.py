@@ -9,6 +9,7 @@ import create_ascii_captions as mario_captioner
 import LR_create_ascii_captions as lr_captioner
 from create_multiple_caption_dataset import build_multiple_caption_data
 from Game_MM2 import MarioMaker_create_ascii_captions as mm2_captioner
+from Game_MM2 import MarioMaker_llm_captions as mm2_llm
 from split_data import caption_text, detect_caption_key
 from tokenizer import Tokenizer
 from util.caption_sources import rule_based_caption
@@ -41,7 +42,30 @@ class RuleBasedCaptionSourcesTests(unittest.TestCase):
             result = build_multiple_caption_data([{"scene": [[0]], key: "First. Second."}], 2)[0]
             self.assertEqual(result["rule_based_caption"], "First. Second.")
             self.assertNotIn("caption", result)
-            self.assertIn("caption1", result)
+            self.assertEqual(len(result["shuffled_captions"]), 1)
+            self.assertEqual(set(result["shuffled_captions"][0][:-1].split(". ")),
+                             {"First", "Second"})
+
+    def test_mm2_llm_writer_uses_keyed_lists_and_resumes_by_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "data.json"
+            output = Path(directory) / "output.json"
+            path.write_text(json.dumps([{"name": "scene", "scene": [[0, 0], [0, 0]],
+                                         "rule_based_caption": "Rule."}]))
+            kwargs = dict(dataset_path=path, tileset_path=ROOT / "Game_MM2" / "mm2_tileset_we.json",
+                          output_path=output, model="test-model", url="", timeout=1, retries=0,
+                          num_captions=2, prompt_log_file=str(Path(directory) / "prompt.txt"))
+            with patch.object(mm2_llm, "ensure_ollama_model"), \
+                 patch.object(mm2_llm, "call_ollama", return_value='["One.", "Two."]') as call:
+                mm2_llm.generate_captions(**kwargs)
+                mm2_llm.generate_captions(**kwargs)
+            entry = json.loads(output.read_text())[0]
+            self.assertEqual(entry["test-model_captions"], ["One.", "Two."])
+            self.assertEqual(entry["rule_based_caption"], "Rule.")
+            self.assertNotIn("caption1", entry)
+            self.assertEqual(call.call_count, 1)
+            with self.assertRaises(ValueError):
+                mm2_llm.generate_captions(**kwargs, caption_mode="legacy")
 
     def test_mario_and_lr_generators_write_shared_field(self):
         with tempfile.TemporaryDirectory() as directory:

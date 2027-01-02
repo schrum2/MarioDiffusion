@@ -48,15 +48,7 @@ def read_caption_sets(path, caption_key, limit=None, expected_captions=5):
 
     sets, indices, skipped = [], [], 0
     for index, entry in enumerate(data):
-        if caption_key:
-            captions = entry.get(caption_key)
-        else:
-            # The legacy writer spreads one LLM's captions over caption1..N.
-            keys = sorted((key for key in entry
-                           if key.startswith("caption") and key[7:].isdigit()),
-                          key=lambda key: int(key[7:]))
-            captions = ([entry["caption"]] if "caption" in entry else []) + [
-                entry[key] for key in keys]
+        captions = entry.get(caption_key)
         if (not isinstance(captions, list) or len(captions) != expected_captions
                 or any(not isinstance(c, str) or not c.strip() for c in captions)):
             skipped += 1
@@ -169,10 +161,9 @@ def parse_args(argv=None):
         description="Cosine similarity between an LLM's captions for the same scene.")
     parser.add_argument("--input", required=True,
                         help="JSON dataset from llm_ascii_to_caption.py or MarioMaker_llm_captions.py.")
-    parser.add_argument("--caption_key", default=None,
+    parser.add_argument("--caption_key", required=True,
                         help="Entry key holding the caption list, e.g. "
-                             "'gemma3:12b_captions'. Omit for the legacy "
-                             "caption/caption1..N fields.")
+                             "'gemma3:12b_captions'.")
     parser.add_argument("--encoder", action="append", default=None,
                         help=f"Encoder to embed with, repeated for several. Known good: "
                              f"{MINILM}, {CLIP}, {T5}. Default: {MINILM}.")
@@ -213,7 +204,7 @@ def main(argv=None):
         args.input, args.caption_key, args.limit, args.expected_captions)
     if not caption_sets:
         sys.exit(f"ERROR: no scenes with {args.expected_captions} usable captions in {args.input} "
-                 f"(looked for {args.caption_key or 'caption/caption1..N'})")
+                 f"(looked for {args.caption_key})")
 
     summary = {"input": str(args.input), "caption_key": args.caption_key,
                "device": device, "split_sentences": args.split_sentences,

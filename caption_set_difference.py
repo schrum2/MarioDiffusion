@@ -1,6 +1,7 @@
 # Get captions from one dataset that are not in another
 
 import json
+from util.caption_sources import LEGACY_CAPTION_KEY
 import sys
 from captions.caption_match import compare_captions
 
@@ -15,8 +16,8 @@ def main():
     with open(file2, 'r', encoding='utf-8') as f2:
         data2 = json.load(f2)
 
-    captions1 = [item['caption'] for item in data1 if 'caption' in item]
-    captions2 = [item['caption'] for item in data2 if 'caption' in item]
+    captions1 = [item[LEGACY_CAPTION_KEY] for item in data1 if LEGACY_CAPTION_KEY in item]
+    captions2 = [item[LEGACY_CAPTION_KEY] for item in data2 if LEGACY_CAPTION_KEY in item]
 
     for cap1 in captions1:
         best_score = -float('inf')

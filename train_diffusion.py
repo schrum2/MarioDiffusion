@@ -36,7 +36,7 @@ import astar.astar_traversability_check
 from util.energy_tracking import track_energy
 from util import run_report
 from util.training_metrics import configure_validation_metrics, metric_improved
-from util.caption_sources import rule_based_caption
+from util.caption_sources import LEGACY_CAPTION_KEY, RULE_BASED_CAPTION_KEY, rule_based_caption
 
 
 # REVISION CANDIDATE: mse_loss, reconstruction_loss, and combined_loss are self-contained
@@ -111,7 +111,7 @@ def parse_args():
     parser.add_argument("--num_tiles", type=int, default=None, help="Number of tile types. If omitted, defaults to the per-game value below.")
     parser.add_argument("--batch_size", type=int, default=32, help="Training batch size") # TODO: Consider reducing to 16 to help generalization
     parser.add_argument("--augment", action="store_true", help="Enable data augmentation")
-    parser.add_argument("--multiple_captions", action="store_true", help="Each sample stores several captions (legacy 'caption'/'caption1'/... fields or a '<model>_captions' list); select one at random per access instead of phrase-shuffle augmentation. This becomes the only augmentation (phrase shuffling and scene flipping are disabled). Off by default; unconditional and negative-prompt training never select.")
+    parser.add_argument("--multiple_captions", action="store_true", help="Select randomly from each sample's '<model>_captions' lists and rule-based caption instead of phrase-shuffle augmentation. This becomes the only augmentation (phrase shuffling and scene flipping are disabled). Off by default; unconditional and negative-prompt training never select.")
     parser.add_argument("--caption_source_keys", nargs="+", type=str, default=None, help="Dataset keys holding lists of LLM captions. Rule-based captions are included by default.")
     parser.add_argument("--llm_only", action="store_true", help="Exclude rule-based captions and train only on --caption_source_keys.")
     parser.add_argument("--captions_per_key", type=int, default=None, help="Maximum number of captions sampled per LLM source and per sample; also limits the number of rule-based phrase-order shuffles.")
@@ -437,7 +437,7 @@ def main():
             raise ValueError("Keyed captions cannot be combined with --negative_prompt_training")
         if not args.text_conditional:
             raise ValueError("Keyed captions must be combined with --text_conditional")
-        if any(key in ("rule_based_caption", "caption") for key in args.caption_source_keys):
+        if any(key in (RULE_BASED_CAPTION_KEY, LEGACY_CAPTION_KEY) for key in args.caption_source_keys):
             raise ValueError("Rule-based captions are included by default, not through --caption_source_keys")
     if args.llm_only and not args.caption_source_keys:
         raise ValueError("--llm_only requires --caption_source_keys")
@@ -1322,7 +1322,7 @@ def main():
                                     "prompt": all_prompts[i],
                                     "scene": bad_scenes_list[i],
                                     "score": compare_all_scores[i],
-                                    "rule_based_caption": caption
+                                    RULE_BASED_CAPTION_KEY: caption
                                 })
 
                             except Exception as e:
@@ -1350,7 +1350,7 @@ def main():
                                 [
                                     {
                                         "scene": sample["scene"],
-                                        "rule_based_caption": sample["rule_based_caption"],
+                                        RULE_BASED_CAPTION_KEY: sample[RULE_BASED_CAPTION_KEY],
                                         "score": sample["score"],
                                         "prompt": sample["prompt"]
                                     }
@@ -1379,7 +1379,7 @@ def main():
                         for sample in bad_generated_scenes:
                             existing_data.append({
                                 "scene": sample["scene"],
-                                "rule_based_caption": sample["rule_based_caption"]
+                                RULE_BASED_CAPTION_KEY: sample[RULE_BASED_CAPTION_KEY]
                             })
 
                         with open(save_path, 'w') as f:
@@ -1392,11 +1392,11 @@ def main():
                     for sample in bad_generated_scenes:
                         train_dataset.data.append({
                             "scene": sample["scene"],
-                            "rule_based_caption": sample["rule_based_caption"]
+                            RULE_BASED_CAPTION_KEY: sample[RULE_BASED_CAPTION_KEY]
                         })
                         if train_dataset.deterministic_caption_variants:
                             train_dataset.deterministic_caption_variants.append([
-                                train_dataset._augment_caption(sample["rule_based_caption"])
+                                train_dataset._augment_caption(sample[RULE_BASED_CAPTION_KEY])
                                 for _ in range(train_dataset.captions_per_key)
                             ])
 

@@ -1,4 +1,5 @@
 import json
+from util.caption_sources import RULE_BASED_CAPTION_KEY
 import sys
 import os
 from collections import Counter
@@ -553,7 +554,7 @@ def save_level_data(dataset, tileset_path, output_path, describe_locations, desc
         captioned_dataset.append({
             "prompt": prompts[i] if prompts else None,
             "scene": scene,
-            "rule_based_caption": caption
+            RULE_BASED_CAPTION_KEY: caption
         })
 
     # Probably need to fix the VGLC data manually.

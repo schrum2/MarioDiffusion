@@ -25,6 +25,7 @@ for _p in (_HERE, _REPO_ROOT):
         sys.path.insert(0, _p)
 
 from captions.util import extract_tileset
+from util.caption_sources import LEGACY_CAPTION_KEY
 import util.common_settings as common_settings
 from AStarSearch import AStarSearch
 from MarioState import MarioState, BUFFER_WIDTH
@@ -436,7 +437,7 @@ def load_levels(path):
 
     if isinstance(data, dict):
         if "scene" in data:
-            return [(data["scene"], data.get("caption"))]
+            return [(data["scene"], data.get(LEGACY_CAPTION_KEY))]
         raise ValueError("JSON object has no 'scene' key")
 
     if isinstance(data, list):
@@ -444,7 +445,7 @@ def load_levels(path):
             return []
         first = data[0]
         if isinstance(first, dict):                       # list of dataset entries
-            return [(e["scene"], e.get("caption")) for e in data if "scene" in e]
+            return [(e["scene"], e.get(LEGACY_CAPTION_KEY)) for e in data if "scene" in e]
         if isinstance(first, list) and first and isinstance(first[0], list):
             return [(scene, None) for scene in data]      # list of raw scenes
         return [(data, None)]                             # a single raw scene

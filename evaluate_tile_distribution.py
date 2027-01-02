@@ -5,6 +5,7 @@ import random
 import numpy as np
 from collections import defaultdict, Counter
 import json
+from util.caption_sources import rule_based_caption
 
 from level_dataset import convert_to_level_format
 import util.common_settings as common_settings
@@ -224,8 +225,8 @@ def load_captions_from_json(json_path):
     """Load caption strings from a dataset JSON file (list of dicts with a 'caption' key)."""
     with open(json_path, 'r', encoding='utf-8') as f:
         data = json.load(f)
-    return [entry.get("rule_based_caption", entry.get("caption")) for entry in data
-            if isinstance(entry, dict) and (entry.get("rule_based_caption") or entry.get("caption"))]
+    return [caption for entry in data if isinstance(entry, dict)
+            and (caption := rule_based_caption(entry))]
 
 
 def load_scenes_from_json(json_path):

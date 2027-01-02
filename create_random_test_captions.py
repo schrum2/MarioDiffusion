@@ -2,6 +2,7 @@ import argparse
 import sys
 from level_dataset import LevelDataset
 import json
+from util.caption_sources import LEGACY_CAPTION_KEY
 from captions.caption_generator import GrammarGenerator
 from captions.LR_caption_generator import GrammarGenerator as LR_GrammarGenerator
 from captions.caption_match import compare_captions
@@ -248,7 +249,7 @@ def source_caption_version(entries):
     return versions.pop() if len(versions) == 1 else None
 
 def save_captions(validation_captions, save_file, caption_version=None):
-    new_validation_captions = [{"caption": caption} for caption in validation_captions]
+    new_validation_captions = [{LEGACY_CAPTION_KEY: caption} for caption in validation_captions]
     if caption_version is not None:
         for entry in new_validation_captions:
             entry[CAPTION_VERSION_KEY] = caption_version

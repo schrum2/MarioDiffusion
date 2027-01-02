@@ -1259,10 +1259,9 @@ def parse_args():
     argparser.add_argument("--show_captions", action="store_true",
                            help="Print each scene's generated captions to the console as they're produced. "
                                 "When omitted, a tqdm progress bar is shown instead.")
-    argparser.add_argument("--caption-mode", default="keyed", choices=["legacy", "keyed"],
+    argparser.add_argument("--caption-mode", default="keyed", choices=["keyed"],
                            help="Output schema. 'keyed' (default) writes the captions as a list under "
-                                "--caption-key (default '<model>_captions'). 'legacy' writes "
-                                "'caption'/'caption1'/... fields instead.")
+                                "--caption-key (default '<model>_captions').")
     argparser.add_argument("--caption-key", default=None,
                            help="Key to store the caption list under when --caption-mode keyed. "
                                 "Defaults to '<model>_captions'.")
@@ -1480,13 +1479,7 @@ def main() -> list[list[str]]:
             caption_lists.append(caption_set)
             entry = dict(attrs)
             entry["scene"] = scene
-            if args.caption_mode == "legacy":
-                entry["caption"] = caption_set[0]
-                for idx, caption in enumerate(caption_set[1:], start=1):
-                    entry[f"caption{idx}"] = caption
-                entry["model"] = llmstr
-            else:
-                entry[caption_key] = caption_set
+            entry[caption_key] = caption_set
 
             # Private to the checkpoint (finalize_output strips it), so --output keeps the
             # dataset schema it always had while a resumed run can still total the whole set.

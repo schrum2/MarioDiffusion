@@ -3,6 +3,7 @@ Latent noise for diffusion model input. Can be mutated to change the configurati
 """
 
 import random
+from util.caption_sources import LEGACY_CAPTION_KEY
 import torch
 import util.common_settings as common_settings
 
@@ -107,7 +108,7 @@ class LatentGenome:
             "latents" : self.latents,
             "prompt" : self.prompt,
             "negative_prompt" : self.negative_prompt,
-            "caption" : self.caption,
+            LEGACY_CAPTION_KEY : self.caption,
             "score" : self.score,
             "num_segments" : self.num_segments
         }

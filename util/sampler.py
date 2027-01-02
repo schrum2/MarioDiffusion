@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import List, Optional, Tuple, Union
 
 import os
+from util.caption_sources import LEGACY_CAPTION_KEY
 import subprocess
 import tempfile
 
@@ -171,7 +172,7 @@ class SampleOutput:
             scene = [[c for c in row] for row in self.level]
             lr_json = [{
                 "scene": scene,
-                "caption": ""
+                LEGACY_CAPTION_KEY: ""
             }]
             with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as tmp:
                 json.dump(lr_json, tmp, indent = 2)

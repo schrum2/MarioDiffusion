@@ -28,6 +28,7 @@ banners to jump between them):
 # ---------------------------------------------------------------------------
 import colorsys
 import json
+from util.caption_sources import LEGACY_CAPTION_KEY, RULE_BASED_CAPTION_KEY, rule_based_caption
 import os
 import random
 import sys
@@ -447,7 +448,7 @@ class TileViewer(tk.Tk):
         mirrors current_caption_idx being reset to 0 whenever a sample is
         navigated to, so filtering matches what the user would actually see."""
         if isinstance(sample, list):
-            sample = {"scene": sample, "caption": "No caption available."}
+            sample = {"scene": sample, LEGACY_CAPTION_KEY: "No caption available."}
         values = self._selected_values(sample)
         return str(values[0]) if values else ""
 
@@ -563,24 +564,7 @@ class TileViewer(tk.Tk):
             # Datasets usually hold both scenes and captions, but a bare list of
             # scene grids is converted to dict form with an empty caption.
             if isinstance(self.dataset, list) and all(isinstance(item, list) for item in self.dataset):
-                self.dataset = [{'scene': item, 'caption': ''} for item in self.dataset]
-
-            # MarioMakerPCG's multi-caption normalization is left commented out because this viewer
-            # pages a scene's captions through the attribute dropdown rather than a 'captions' list.
-            #normalized_dataset = []
-            #for item in self.dataset:
-            #    if isinstance(item, list):
-            #        normalized_dataset.append({'scene': item, 'captions': ['']})
-            #    else:
-            #        captions = [item['caption']] if item.get('caption') else []
-            #        idx = 1
-            #        while f'caption{idx}' in item:
-            #            captions.append(item[f'caption{idx}'])
-            #            idx += 1
-            #        item['captions'] = captions or ['']
-            #        item.setdefault('caption', item['captions'][0])
-            #        normalized_dataset.append(item)
-            #self.dataset = normalized_dataset
+                self.dataset = [{'scene': item, LEGACY_CAPTION_KEY: ''} for item in self.dataset]
 
             _, self.id_to_char, self.char_to_id, self.tile_descriptors = extract_tileset(tileset_path)
             self.color_map = self._build_color_map()
@@ -621,7 +605,7 @@ class TileViewer(tk.Tk):
 
         if isinstance(sample, list):
             # Fallback for datasets that are bare scene grids with no captions.
-            sample = {"scene": sample, "caption": "No caption available."}
+            sample = {"scene": sample, LEGACY_CAPTION_KEY: "No caption available."}
 
         # Refresh the dropdown and grab the picked attribute's value(s) to page through.
         attr_names = self._attribute_names(sample)
@@ -1054,7 +1038,7 @@ class TileViewer(tk.Tk):
         if list(self.attr_dropdown['values']) != attr_names:
             self.attr_dropdown['values'] = attr_names
         if self.attr_var.get() not in attr_names:
-            default = next((k for k in ("caption", "captions") if k in attr_names), None)
+            default = next((k for k in (RULE_BASED_CAPTION_KEY, LEGACY_CAPTION_KEY, "captions") if k in attr_names), None)
             self.attr_var.set(default or (attr_names[0] if attr_names else ""))
             self.current_caption_idx = 0
 
@@ -1131,7 +1115,7 @@ class TileViewer(tk.Tk):
             loose_chars = get_loose_chars(self.tileset_path)
             # Only if the stored caption has it, so the two still match.
             meta = metadata_phrases(sample)
-            if not (meta and str(sample.get('rule_based_caption', sample.get('caption', ''))).startswith(meta[0])):
+            if not (meta and rule_based_caption(sample).startswith(meta[0])):
                 meta = []
             caption, details = mm2_assign_caption(
                 sample['scene'], self.id_to_char, char_names, ground_chars,
@@ -1139,11 +1123,11 @@ class TileViewer(tk.Tk):
                 block_chars=block_chars, solid_chars=solid_chars, loose_chars=loose_chars
             )
 
-        sample['rule_based_caption'] = caption
+        sample[RULE_BASED_CAPTION_KEY] = caption
         sample['captions'] = [caption]
         sample['details'] = details
         # jump the dropdown to the new caption
-        self.attr_var.set('rule_based_caption')
+        self.attr_var.set(RULE_BASED_CAPTION_KEY)
         self.current_caption_idx = 0
         print(f"New caption: {caption}")
         print(details)

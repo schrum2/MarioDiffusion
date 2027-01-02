@@ -13,6 +13,7 @@ import argparse
 from collections import Counter
 from functools import lru_cache
 import json
+from util.caption_sources import LEGACY_CAPTION_KEY
 import re
 from pathlib import Path
 
@@ -679,7 +680,7 @@ def main() -> dict:
                 continue
             result = score_caption(caption, entry["scene"], id_to_char, vocabulary,
                                    entry_categories(args.game, entry))
-            result["caption"] = caption
+            result[LEGACY_CAPTION_KEY] = caption
             caption_scores.append(result)
             scores.append(result["overall"])
         if caption_scores:

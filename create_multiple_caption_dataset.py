@@ -1,7 +1,7 @@
 """Build a multi-caption dataset from an existing single-caption dataset.
 
 Each sample's rule-based caption is split into its period-separated phrases and several
-random re-orderings are stored as "caption1", "caption2", ... alongside the unchanged
+random re-orderings are stored in "shuffled_captions" alongside the unchanged
 "rule_based_caption". The alternatives are phrase shuffles of a
 single caption rather than distinct descriptions.
 
@@ -15,7 +15,7 @@ import argparse
 import json
 import math
 import random
-from util.caption_sources import rule_based_caption
+from util.caption_sources import LEGACY_CAPTION_KEY, RULE_BASED_CAPTION_KEY, rule_based_caption
 
 
 def make_caption_orderings(caption, num_captions):
@@ -56,16 +56,11 @@ def build_multiple_caption_data(data, num_captions):
             raise ValueError(f"Sample is missing a rule-based caption: {sample.keys()}")
         orderings = make_caption_orderings(caption, num_captions)
         # Preserve every non-caption field (scene, prompt, ...) and overwrite the caption fields.
-        new_sample = {k: v for k, v in sample.items() if not _is_caption_key(k)}
-        new_sample["rule_based_caption"] = orderings[0]
-        for i, ordering in enumerate(orderings[1:], start=1):
-            new_sample[f"caption{i}"] = ordering
+        new_sample = {k: v for k, v in sample.items() if k != LEGACY_CAPTION_KEY}
+        new_sample[RULE_BASED_CAPTION_KEY] = orderings[0]
+        new_sample["shuffled_captions"] = orderings[1:]
         new_data.append(new_sample)
     return new_data
-
-
-def _is_caption_key(key):
-    return key == "caption" or (key.startswith("caption") and key[len("caption"):].isdigit())
 
 
 def parse_args():
@@ -73,7 +68,7 @@ def parse_args():
     parser.add_argument("--input", required=True, help="Path to the source single-caption dataset JSON")
     parser.add_argument("--output", required=True, help="Path to write the multi-caption dataset JSON")
     parser.add_argument("--num_captions", type=int, default=5,
-                        help="Total number of caption fields per sample (caption + caption1..captionN-1). Default: 5")
+                        help="Number of caption orderings per sample. Default: 5")
     parser.add_argument("--seed", type=int, default=0, help="Random seed for reproducible orderings")
     return parser.parse_args()
 

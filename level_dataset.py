@@ -601,8 +601,8 @@ class LevelDataset(Dataset):
             random_flip (bool): Whether to randomly flip the scene and caption.
             limit (int): restrict dataset to this size if not -1
             num_tiles (int): Number of different tile types for one-hot encoding
-            multiple_captions (bool): If True, each sample stores several alternative captions
-                ("caption", "caption1", "caption2", ...) and one is chosen at random on every
+            multiple_captions (bool): If True, each sample stores lists of alternative captions
+                under source keys ending in "_captions", and one is chosen at random on every
                 access. This becomes the only augmentation: phrase shuffling (augment) and scene
                 flipping (random_flip) are disabled so the selected caption is used verbatim.
             caption_source_keys (list[str] or None): Enables multi-source caption mode. Each
@@ -709,8 +709,8 @@ class LevelDataset(Dataset):
             self.data = kept
         elif self.require_captions:
             missing = sum(1 for item in self.data if not self._caption_options(item))
-            # Text-conditional training needs at least one caption on every item, in either the
-            # legacy "caption"/"caption1"/... fields or a "*_captions" list; fail loudly (rather
+            # Text-conditional training needs at least one rule-based caption or a
+            # "*_captions" list on every item; fail loudly (rather
             # than with a bare KeyError deep in the code) if one is missing. Unconditional
             # training (require_captions=False) tolerates caption-less scenes.
             if missing:
@@ -885,9 +885,9 @@ class LevelDataset(Dataset):
     def _caption_options(self, sample):
         """Returns every caption available for a sample, from whichever mode we're in.
 
-        Multi-source mode (caption_source_keys) reads only the listed keys. Legacy mode pools
-        every caption a sample carries: the "caption"/"caption1"/"caption2"/... string fields
-        AND any "<source>_captions" list (as written by MarioMaker_llm_captions.py with
+        Multi-source mode (caption_source_keys) reads only the listed keys. Multiple-caption
+        mode pools the rule-based caption and any "<source>_captions" list (as written by
+        MarioMaker_llm_captions.py with
         --caption-mode keyed), so a dataset in either shape offers up all of its captions to
         random selection without needing an explicit flag.
         """
@@ -907,10 +907,7 @@ class LevelDataset(Dataset):
         if not self.multiple_captions:
             return options
         for key, value in sample.items():
-            if key.startswith("caption") and key[len("caption"):].isdigit():
-                if isinstance(value, str) and value:
-                    options.append(value)  # legacy fields: "caption", "caption1", "caption2", ...
-            elif key.endswith("_captions") and isinstance(value, list):
+            if key.endswith("_captions") and isinstance(value, list):
                 options.extend(c for c in value if isinstance(c, str) and c)  # keyed "<model>_captions" list
         return options
 

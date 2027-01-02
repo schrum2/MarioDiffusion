@@ -71,21 +71,18 @@ class CaptionEmbeddingSimilarityTests(unittest.TestCase):
             self.assertEqual(read_caption_sets(path, "model_captions", limit=1)[1:], ([2], 2))
             self.assertEqual(read_caption_sets(path, "model_captions", expected_captions=2)[1], [1])
 
-    def test_legacy_fields_include_all_numbered_captions(self):
+    def test_numbered_captions_are_not_read_as_a_caption_list(self):
         entry = {"caption": "a", **{f"caption{i}": str(i) for i in range(1, 6)}}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "data.json"
             path.write_text(json.dumps({"entries": [entry]}), encoding="utf-8")
             self.assertEqual(read_caption_sets(path, None)[2], 1)
-            sets, indices, skipped = read_caption_sets(path, None, expected_captions=6)
-            self.assertEqual(sets, [["a", "1", "2", "3", "4", "5"]])
-            self.assertEqual(indices, [0])
-            self.assertEqual(skipped, 0)
+            self.assertEqual(read_caption_sets(path, None, expected_captions=6), ([], [], 1))
 
     def test_rejects_invalid_counts(self):
         for flag, value in (("--expected_captions", "1"), ("--batch_size", "0"), ("--limit", "0")):
             with self.subTest(flag=flag), self.assertRaises(SystemExit):
-                parse_args(["--input", "data.json", flag, value])
+                parse_args(["--input", "data.json", "--caption_key", "llm_captions", flag, value])
 
     def test_main_writes_per_scene_output(self):
         entries = [{"model_captions": []},

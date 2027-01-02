@@ -16,6 +16,7 @@ import argparse
 import contextlib
 import io
 import json
+from util.caption_sources import LEGACY_CAPTION_KEY
 import os
 import random
 import sys
@@ -64,7 +65,10 @@ def collect_captions(entries):
     Returns (caption, field name, entry index) tuples."""
     captions = []
     for entry_index, entry in enumerate(entries):
-        for field in [field for field in entry if "caption" in field and field != "caption_version"]:
+        for field in [field for field in entry
+                      if LEGACY_CAPTION_KEY in field and field != "caption_version"
+                      and not (field.startswith(LEGACY_CAPTION_KEY)
+                               and field[len(LEGACY_CAPTION_KEY):].isdigit())]:
             value = entry[field]
             for caption in (value if isinstance(value, list) else [value]):
                 if isinstance(caption, str) and caption:
@@ -125,7 +129,7 @@ def main():
         pairs.append({
             "prompt": prompt,
             "caption_key": caption_key,
-            "caption": generator_app.last_actual_caption,
+            LEGACY_CAPTION_KEY: generator_app.last_actual_caption,
             "scene": generator_app.last_scene,
             "seed": seed,
             "source_index": entry_index,

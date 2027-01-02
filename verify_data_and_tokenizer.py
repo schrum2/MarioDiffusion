@@ -20,6 +20,7 @@ Exit codes: 0 = all tokens recognized, 1 = illegal tokens found, 2 = could not r
 import os
 import sys
 import json
+from util.caption_sources import rule_based_caption
 import argparse
 from collections import Counter, defaultdict
 
@@ -68,7 +69,7 @@ def extract_captions(entries):
     skipped = 0
 
     for idx, entry in enumerate(entries):
-        caption = entry.get("rule_based_caption", entry.get("caption")) if isinstance(entry, dict) else None
+        caption = rule_based_caption(entry) if isinstance(entry, dict) else None
         if isinstance(caption, str):
             results.append((idx, caption))
         else:

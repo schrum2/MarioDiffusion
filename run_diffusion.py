@@ -3,6 +3,7 @@ import argparse
 import os
 import sys
 import json
+from util.caption_sources import RULE_BASED_CAPTION_KEY
 import torch
 import numpy as np
 from level_dataset import visualize_samples, samples_to_scenes
@@ -310,7 +311,7 @@ def generate_levels(args):
             # MM2 has its own deterministic captioner; the SMB caption code can't read
             # the MM2 tileset. Caption each generated scene the same way evaluation does.
             mm2_assign_caption, _ = mm2_caption_tools(args.tileset)
-            captioned = [{"prompt": None, "scene": scene, "rule_based_caption": mm2_assign_caption(scene)}
+            captioned = [{"prompt": None, "scene": scene, RULE_BASED_CAPTION_KEY: mm2_assign_caption(scene)}
                          for scene in scenes]
             with open(out_path, "w") as f:
                 json.dump(captioned, f, indent=4)

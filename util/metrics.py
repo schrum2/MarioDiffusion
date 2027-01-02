@@ -11,8 +11,8 @@ import sys
 import os
 import numpy as np
 import json
+from util.caption_sources import LEGACY_CAPTION_KEY, rule_based_caption
 from tqdm import tqdm
-from util.caption_sources import rule_based_caption
 # Not sure how sound this is, but the idea is that the script 
 # gets imported in different ways depending on whether it's run as a script or imported as a module.
 try:
@@ -586,7 +586,7 @@ def astar_metrics(
             # Compose result for this scene
             result = {
                 "scene": scene,
-                "caption": caption,
+                LEGACY_CAPTION_KEY: caption,
                 "run_results": run_metrics,
                 "averages": averages,
                 "medians": medians,

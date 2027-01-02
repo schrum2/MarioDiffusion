@@ -22,8 +22,7 @@ def rule_based_caption(sample):
 def has_rule_based_prompt(sample):
     """Whether a generated entry's prompt can be compared by the rule-based matcher."""
     key = sample.get("caption_key", sample.get("caption_source_key"))
-    return (key is None or key in (LEGACY_CAPTION_KEY, RULE_BASED_CAPTION_KEY)
-            or (isinstance(key, str) and key.startswith("caption") and key[7:].isdigit()))
+    return key is None or key in (LEGACY_CAPTION_KEY, RULE_BASED_CAPTION_KEY)
 
 
 def caption_source_filename(key):

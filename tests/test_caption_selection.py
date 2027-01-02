@@ -9,6 +9,13 @@ if importlib.util.find_spec("torch"):
 
 @unittest.skipUnless(importlib.util.find_spec("torch"), "torch is not installed")
 class CaptionSelectionTests(unittest.TestCase):
+    def test_multiple_caption_selection_ignores_numbered_fields(self):
+        sample = {"scene": [[0]], "caption": "rule.", "caption1": "obsolete.",
+                  "llm_captions": ["one.", "two."]}
+        dataset = LevelDataset(data_as_list=[sample], shuffle=False, mode="text",
+                               augment=False, multiple_captions=True)
+        self.assertEqual(dataset._caption_options(sample), ["rule.", "one.", "two."])
+
     def test_mixed_source_caps_short_llm_pools_and_shuffles_deterministic_caption(self):
         sample = {
             "scene": [[0]],

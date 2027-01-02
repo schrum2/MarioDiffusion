@@ -17,9 +17,9 @@ from util.caption_sources import (
 class RuleBasedPromptTests(unittest.TestCase):
     def test_only_rule_based_or_legacy_keys_use_rule_based_matching(self):
         self.assertEqual(LEGACY_CAPTION_KEY, "caption")
-        for key in (None, "caption", "caption2", "rule_based_caption"):
+        for key in (None, "caption", "rule_based_caption"):
             self.assertTrue(has_rule_based_prompt({"caption_key": key}))
-        for key in ("qwen_captions", "caption_model"):
+        for key in ("qwen_captions", "caption_model", "caption2"):
             self.assertFalse(has_rule_based_prompt({"caption_key": key}))
         self.assertFalse(has_rule_based_prompt({"caption_source_key": "gemma"}))
 
@@ -71,6 +71,9 @@ class CaptionAdherenceSourcesTests(unittest.TestCase):
         self.assertEqual([i["caption_key"] for i in
                           evaluation.expand_mm2_caption_items(self.data, False)],
                          ["rule_based_caption", "caption"])
+        numbered = [{"scene": [[0]], "caption": "canonical", "caption1": "obsolete"}]
+        self.assertEqual([i["caption"] for i in evaluation.expand_mm2_caption_items(numbered, True)],
+                         ["canonical"])
 
     def test_selection_and_summary_include_all_scenes_and_zero_distances(self):
         entries = [
