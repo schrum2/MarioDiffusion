@@ -203,8 +203,6 @@ even when earlier scenes were skipped.
 - JACOB: Not sure what this next paragraph is talking about.
 ```
 
-Optionally add `--baseline` for sampled cross-scene similarity and phrase
-reordering reference scores. They are not guaranteed bounds: cross-scene captions
-can be similar, and with default phrase averaging reordering gives the same
-vector. The reordering reference excludes single-phrase first captions; either
-reference can be `null` when it cannot be computed.
+Optionally add `--baseline` for sampled cross-scene similarity as a reference.
+It is not a guaranteed bound: cross-scene captions can be similar. The reference
+can be `null` when it cannot be computed.

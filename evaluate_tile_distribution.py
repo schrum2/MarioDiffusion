@@ -5,6 +5,7 @@ import random
 import numpy as np
 from collections import defaultdict, Counter
 import json
+from util.caption_sources import rule_based_caption
 
 from level_dataset import convert_to_level_format
 import util.common_settings as common_settings
@@ -18,6 +19,7 @@ from tqdm.auto import tqdm
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Evaluate tile type distribution across a dataset and/or model checkpoints. "
+                    "Optional caption prompts come from rule_based_caption (or legacy caption). "
                     "Tiles are named by the game's full descriptive tileset (util/descriptive_tilesets.py) "
                     "where one exists (MM-Simple, MM-Full, MMLV, MM2), otherwise by the tileset JSON's "
                     "descriptors (Mario, Lode Runner)."
@@ -35,7 +37,7 @@ def parse_args():
     parser.add_argument("--height", type=int, default=None, help="Height of generated levels (defaults to the --game value)")
     parser.add_argument("--inference_steps", type=int, default=common_settings.NUM_INFERENCE_STEPS, help="Denoising steps")
     parser.add_argument("--guidance_scale", type=float, default=common_settings.GUIDANCE_SCALE, help="Classifier-free guidance scale")
-    parser.add_argument("--captions_json", type=str, default=None, help="Path to a dataset JSON file (list of {\"caption\": ...} entries). If given, a fixed set of captions sampled from it is used to condition generation for every checkpoint, instead of generating unconditionally.")
+    parser.add_argument("--captions_json", type=str, default=None, help="Path to a dataset JSON file with rule_based_caption entries (legacy caption is also supported). If given, a fixed set of those captions conditions generation for every checkpoint, instead of generating unconditionally.")
     args = parser.parse_args()
 
     # Fill in tileset / tile count / dimensions from the chosen game.
@@ -224,8 +226,8 @@ def load_captions_from_json(json_path):
     """Load caption strings from a dataset JSON file (list of dicts with a 'caption' key)."""
     with open(json_path, 'r', encoding='utf-8') as f:
         data = json.load(f)
-    return [entry.get("rule_based_caption", entry.get("caption")) for entry in data
-            if isinstance(entry, dict) and (entry.get("rule_based_caption") or entry.get("caption"))]
+    return [caption for entry in data if isinstance(entry, dict)
+            and (caption := rule_based_caption(entry))]
 
 
 def load_scenes_from_json(json_path):

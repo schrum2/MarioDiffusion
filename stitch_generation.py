@@ -1,4 +1,5 @@
 import json
+from util.caption_sources import RULE_BASED_CAPTION_KEY, rule_based_caption
 import argparse
 import numpy as np
 from typing import List, Dict
@@ -32,7 +33,7 @@ def create_outpainting_dataset(entries: List[Dict], mask_token: int = -1) -> Lis
     dataset = []
     for entry in entries:
         result = mask_right_half(entry["scene"], mask_token)
-        result["caption"] = entry.get("caption", "")
+        result[RULE_BASED_CAPTION_KEY] = rule_based_caption(entry)
         dataset.append(result)
     return dataset
 
@@ -65,7 +66,7 @@ def generate_right_half_samples(
         # Convert inputs to proper dtypes
         input_np = np.array(entry["input"], dtype=np.int64)    # shape (16,16)
         mask_np = np.array(entry["mask"], dtype=np.uint8)      # shape (16,16), 1=known, 0=masked
-        caption = entry.get("caption", "")
+        caption = rule_based_caption(entry)
 
         # Convert to torch tensors, add batch dim, move to device
         input_tensor = torch.tensor(input_np, dtype=torch.long, device=device).unsqueeze(0)
@@ -99,7 +100,7 @@ def generate_right_half_samples(
         generated_samples.append({
             "input": input_np.tolist(),
             "mask": mask_np.tolist(),
-            "caption": caption,
+            RULE_BASED_CAPTION_KEY: caption,
             "generated_half": output_arr.tolist(),   # just the generated region
             "reconstructed_scene": reconstructed_scene.tolist()
         })

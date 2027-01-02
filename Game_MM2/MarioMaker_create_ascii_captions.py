@@ -9,6 +9,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from captions.util import sorted_tile_chars
+from util.caption_sources import RULE_BASED_CAPTION_KEY
 
 # Tags used to describe tile properties rather than identity; everything in a
 # tile's tag list other than these is treated as part of its name.
@@ -918,7 +919,7 @@ def generate_captions(dataset_path, tileset_path, output_path, include_metadata=
                                  solid_chars=solid_chars, loose_chars=loose_chars)
         entry = dict(item) if is_dict else {}  # copy all input attributes so metadata/other sources carry through
         entry["scene"] = scene
-        entry["rule_based_caption"] = caption
+        entry[RULE_BASED_CAPTION_KEY] = caption
         captioned.append(entry)
 
     with open(output_path, "w", encoding="utf-8") as f:

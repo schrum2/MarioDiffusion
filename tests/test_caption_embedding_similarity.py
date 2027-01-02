@@ -71,21 +71,18 @@ class CaptionEmbeddingSimilarityTests(unittest.TestCase):
             self.assertEqual(read_caption_sets(path, "model_captions", limit=1)[1:], ([2], 2))
             self.assertEqual(read_caption_sets(path, "model_captions", expected_captions=2)[1], [1])
 
-    def test_legacy_fields_include_all_numbered_captions(self):
+    def test_numbered_captions_are_not_read_as_a_caption_list(self):
         entry = {"caption": "a", **{f"caption{i}": str(i) for i in range(1, 6)}}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "data.json"
             path.write_text(json.dumps({"entries": [entry]}), encoding="utf-8")
             self.assertEqual(read_caption_sets(path, None)[2], 1)
-            sets, indices, skipped = read_caption_sets(path, None, expected_captions=6)
-            self.assertEqual(sets, [["a", "1", "2", "3", "4", "5"]])
-            self.assertEqual(indices, [0])
-            self.assertEqual(skipped, 0)
+            self.assertEqual(read_caption_sets(path, None, expected_captions=6), ([], [], 1))
 
     def test_rejects_invalid_counts(self):
         for flag, value in (("--expected_captions", "1"), ("--batch_size", "0"), ("--limit", "0")):
             with self.subTest(flag=flag), self.assertRaises(SystemExit):
-                parse_args(["--input", "data.json", flag, value])
+                parse_args(["--input", "data.json", "--caption_key", "llm_captions", flag, value])
 
     def test_main_writes_per_scene_output(self):
         entries = [{"model_captions": []},
@@ -107,6 +104,28 @@ class CaptionEmbeddingSimilarityTests(unittest.TestCase):
             self.assertEqual(scene["scene_index"], 1)
             self.assertEqual(len(scene["pair_similarities"]), 10)
             self.assertEqual(scene["average"], 1.0)
+
+    def test_baseline_does_not_reorder_llm_captions(self):
+        entries = [
+            {"model_captions": ["first. second.", "other. text."]},
+            {"model_captions": ["third. fourth.", "more. words."]},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "data.json"
+            path.write_text(json.dumps(entries), encoding="utf-8")
+            model = unittest.mock.Mock()
+            with patch("MM2_Files.evaluate_caption_embedding_similarity.load_pretrained_encoder",
+                       return_value=(model, None, 2)), \
+                 patch("MM2_Files.evaluate_caption_embedding_similarity.encode",
+                       side_effect=lambda texts, *_: torch.tensor([[1.0, 0.0]] * len(texts))) as encode:
+                result = main(["--input", str(path), "--caption_key", "model_captions",
+                               "--expected_captions", "2", "--encoder", "test-model",
+                               "--whole_captions", "--baseline"])
+            encoded = [text for call in encode.call_args_list for text in call.args[0]]
+            self.assertCountEqual(encoded, [caption for entry in entries
+                                            for caption in entry["model_captions"]])
+            self.assertIn("floor_unrelated_scenes", result["encoders"]["test-model"])
+            self.assertNotIn("ceiling_reordered_phrases", result["encoders"]["test-model"])
 
 
 if __name__ == "__main__":

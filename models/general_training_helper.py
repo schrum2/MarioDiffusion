@@ -100,7 +100,7 @@ def create_dataloaders(json_path, val_json, tokenizer, data_mode, augment, num_t
         block_embeddings (torch.Tensor or None): Precomputed block embeddings for "diff_text" mode, or None if not using.
         batch_size (int): Batch size for the dataloaders.
         multiple_captions (bool): If True, the training set selects one of each sample's stored
-            captions ("caption", "caption1", ...) at random per access, in place of phrase-shuffle
+            captions from source lists at random per access, in place of phrase-shuffle
             augmentation. Validation always uses the canonical "caption" deterministically.
         caption_source_keys (list[str] or None): If set, enables multi-source caption mode on
             both splits: captions are pooled from these dataset keys (each a list of captions)

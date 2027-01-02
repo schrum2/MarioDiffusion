@@ -7,6 +7,7 @@ find_floor for what replaced that assumption.
 """
 
 import json
+from util.caption_sources import RULE_BASED_CAPTION_KEY
 import sys
 import os
 from collections import namedtuple
@@ -1012,7 +1013,7 @@ def save_level_data(dataset, tileset_path, output_path, describe_locations=True,
         # through; only the scene/caption fields below are (re)written.
         entry = dict(combined_scene) if is_dict else {}
         entry["scene"] = scene
-        entry["rule_based_caption"] = caption
+        entry[RULE_BASED_CAPTION_KEY] = caption
         entry[CAPTION_VERSION_KEY] = CAPTIONER_VERSION
         captioned_dataset.append(entry)
 

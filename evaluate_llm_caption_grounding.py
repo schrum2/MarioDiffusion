@@ -679,7 +679,7 @@ def main() -> dict:
                 continue
             result = score_caption(caption, entry["scene"], id_to_char, vocabulary,
                                    entry_categories(args.game, entry))
-            result["caption"] = caption
+            result["llm_caption"] = caption
             caption_scores.append(result)
             scores.append(result["overall"])
         if caption_scores:

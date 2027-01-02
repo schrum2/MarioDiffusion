@@ -3,6 +3,7 @@ from tkinter import ttk, filedialog, messagebox
 import subprocess
 import os
 import json
+from util.caption_sources import rule_based_caption
 import re
 import torch
 import gc
@@ -656,7 +657,7 @@ class CaptionBuilder(ParentBuilder):
 
                 phrases_set = set()
                 for item in dataset:
-                    phrases = item.get('rule_based_caption', item.get('caption', '')).split('.')
+                    phrases = rule_based_caption(item).split('.')
                     phrases_set.update(phrase.strip() for phrase in phrases if phrase.strip())
                     if self.automatic_absence_caption.get():
                         self.update_absence_caption_entry()
@@ -1225,7 +1226,7 @@ Average Segment Score: {avg_segment_score}"""
             "generation_id": generation_id,
             "image_index": image_index,
             "timestamp": datetime.now().isoformat(timespec="milliseconds"),
-            "caption": prompt,
+            "prompt": prompt,
             "negative_prompt": negative_prompt,
             "parameters": parameters,
             "scene": scene,

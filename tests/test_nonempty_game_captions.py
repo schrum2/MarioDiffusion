@@ -11,6 +11,7 @@ from MMLV_create_ascii_captions import save_level_data
 from captions.MMLV_caption_match import check_dataset
 from captions.util import extract_tileset
 from util import common_settings
+from util.caption_sources import RULE_BASED_CAPTION_KEY, rule_based_caption
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,6 +79,8 @@ class BrowserCaptionRoutingTests(unittest.TestCase):
                       and node.name == "regenerate_caption")
         assign = Mock(return_value=("caption", {}))
         namespace = {
+            "RULE_BASED_CAPTION_KEY": RULE_BASED_CAPTION_KEY,
+            "rule_based_caption": rule_based_caption,
             "lr_assign_caption": Mock(return_value=("caption", {})),
             "mm_assign_caption": Mock(return_value=("caption", {})),
             "mmlv_assign_caption": assign,

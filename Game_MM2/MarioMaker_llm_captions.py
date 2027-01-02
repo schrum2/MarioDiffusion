@@ -1159,33 +1159,12 @@ def parse_captions(raw_response):
     return [ln for ln in lines if ln]
 
 
-def captions_from_entry(entry):
-    """Collect an entry's captions from 'caption', 'caption1', 'caption2', ...
-
-    Falls back to the older 'captions' list field for datasets generated
-    before this naming switch, so resume still works on older output files.
-    """
-    captions = [entry["caption"]] if entry.get("caption") else []
-    idx = 1
-    while f"caption{idx}" in entry:
-        captions.append(entry[f"caption{idx}"])
-        idx += 1
-    if not captions and entry.get("captions"):
-        captions = list(entry["captions"])
-    return captions
-
-
-def load_existing(output_path, caption_mode="legacy", caption_key=None):
+def load_existing(output_path, caption_key):
     if not os.path.isfile(output_path):
         return {}
     with open(output_path, "r", encoding="utf-8") as f:
         data = json.load(f)
-    if caption_mode == "keyed":
-        return {item["name"]: item for item in data if caption_key in item}
-    return {
-        item["name"]: item for item in data
-        if "captions" in item or "caption" in item or "caption1" in item
-    }
+    return {item["name"]: item for item in data if caption_key in item}
 
 
 def load_all_by_name(output_path):
@@ -1256,8 +1235,8 @@ def generate_captions(dataset_path, tileset_path, output_path, model, url, timeo
                        backend="ollama", api_key=None, max_tokens=900, max_reprompts=3,
                        num_captions=5, prompt_log_file="MM2_Prompt.txt",
                        num_ctx=8192, max_num_ctx=16384, temperature=0.4, images_dir=None,
-                       caption_mode="legacy", caption_key=None):
-    if caption_mode == "keyed" and not caption_key:
+                       caption_key=None):
+    if not caption_key:
         caption_key = f"{model}_captions"  # default the source key to the model name
 
     # A vision-capable model always gets images alongside the grid; a
@@ -1310,7 +1289,7 @@ def generate_captions(dataset_path, tileset_path, output_path, model, url, timeo
     if ascii_output_dir:
         os.makedirs(ascii_output_dir, exist_ok=True)
 
-    existing = load_existing(output_path, caption_mode, caption_key)
+    existing = load_existing(output_path, caption_key)
     # New run merges captions with this by loading all the names that were in the dataset before
     prior_by_name = load_all_by_name(output_path)
     if existing:
@@ -1321,8 +1300,7 @@ def generate_captions(dataset_path, tileset_path, output_path, model, url, timeo
     else:
         print("Starting fresh.")
 
-    if caption_mode == "keyed":
-        print(f"Keyed mode: writing captions under '{caption_key}'")
+    print(f"Keyed mode: writing captions under '{caption_key}'")
 
     results = []
     total = len(dataset)
@@ -1354,14 +1332,6 @@ def generate_captions(dataset_path, tileset_path, output_path, model, url, timeo
 
         if name in existing:
             cached = existing[name]
-            # Older outputs store captions under "captions" (a list); migrate them
-            # to "caption"/"caption1"/"caption2"/... so resumed runs use the
-            # current on-disk shape.
-            if "caption" not in cached and cached.get("captions"):
-                migrated = captions_from_entry(cached)
-                cached.pop("captions", None)
-                for idx, cap in enumerate(migrated):
-                    cached["caption" if idx == 0 else f"caption{idx}"] = cap
             results.append(cached)
             skipped += 1
             continue
@@ -1534,20 +1504,7 @@ def generate_captions(dataset_path, tileset_path, output_path, model, url, timeo
         entry["scene"] = scene
         entry["name"] = name
 
-        if caption_mode == "keyed":
-            entry[caption_key] = captions
-        else:
-            deterministic = item.get("prompt") if isinstance(item, dict) else None
-            legacy_caps = list(captions)
-            if deterministic:
-                legacy_caps.append(deterministic)  # old-style output folds the deterministic caption in as an extra alternative
-            for k in [k for k in entry
-                      if k == "caption" or (k.startswith("caption") and k[len("caption"):].isdigit())]:
-                del entry[k]  # drop the copied caption fields before rewriting them
-            for idx, cap in enumerate(legacy_caps):
-                entry["caption" if idx == 0 else f"caption{idx}"] = cap
-            entry["caption_model"] = model
-            entry["caption_backend"] = backend
+        entry[caption_key] = captions
         results.append(entry)
         generated += 1
 
@@ -1669,24 +1626,12 @@ def main():
         ),
     )
     parser.add_argument(
-        "--caption-mode",
-        choices=["legacy", "keyed"],
-        default="keyed",
-        help=(
-            "Output schema. 'legacy' (default) writes 'caption'/'caption1'/... fields. "
-            "'keyed' writes the captions as a list under --caption-key (default "
-            "'<model>_captions'), so a scene can carry captions from several models at once. "
-            "In both modes every other input attribute (metadata and captions from other "
-            "sources) is copied to the output, so passing a previously-captioned dataset back "
-            "in accumulates sources rather than replacing them."
-        ),
-    )
-    parser.add_argument(
         "--caption-key",
         default=None,
         help=(
-            "Key to store the caption list under when --caption-mode keyed. "
-            "Default: '<model>_captions' (e.g. 'qwen2.5:14b_captions')."
+            "Key to store the caption list under. Default: '<model>_captions' "
+            "(e.g. 'qwen2.5:14b_captions'). Existing attributes and other caption "
+            "sources are preserved."
         ),
     )
     parser.add_argument(
@@ -1894,7 +1839,6 @@ def main():
         max_num_ctx=args.max_num_ctx,
         temperature=args.temperature,
         images_dir=args.images_dir,
-        caption_mode=args.caption_mode,
         caption_key=args.caption_key,
     )
 

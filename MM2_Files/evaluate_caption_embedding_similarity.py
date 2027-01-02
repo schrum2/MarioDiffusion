@@ -29,7 +29,6 @@ if _REPO_ROOT not in sys.path:
 import torch
 import torch.nn.functional as F
 
-from create_multiple_caption_dataset import make_caption_orderings
 from models.sentence_transformers_helper import encode, load_pretrained_encoder
 
 # One per encoder family the helper can load. MiniLM is the default for its size.
@@ -48,15 +47,7 @@ def read_caption_sets(path, caption_key, limit=None, expected_captions=5):
 
     sets, indices, skipped = [], [], 0
     for index, entry in enumerate(data):
-        if caption_key:
-            captions = entry.get(caption_key)
-        else:
-            # The legacy writer spreads one LLM's captions over caption1..N.
-            keys = sorted((key for key in entry
-                           if key.startswith("caption") and key[7:].isdigit()),
-                          key=lambda key: int(key[7:]))
-            captions = ([entry["caption"]] if "caption" in entry else []) + [
-                entry[key] for key in keys]
+        captions = entry.get(caption_key)
         if (not isinstance(captions, list) or len(captions) != expected_captions
                 or any(not isinstance(c, str) or not c.strip() for c in captions)):
             skipped += 1
@@ -76,7 +67,7 @@ def split_phrases(caption):
 def embed(texts, tokenizer, model, batch_size, device, split=True):
     """Each distinct string mapped to its unit vector, embedded once. With split,
     that vector is the mean of the caption's phrase vectors."""
-    # The ceiling pass hands the same caption back repeatedly, so embed each once
+    # Embed each distinct phrase only once.
     pieces = {text: split_phrases(text) if split else [text] for text in set(texts)}
     unique = sorted({p for ps in pieces.values() for p in ps})
     piece_vectors = {}
@@ -148,31 +139,14 @@ def floor_score(caption_sets, vectors):
             "standard_deviation": statistics.pstdev(sims)}
 
 
-def ceiling_score(caption_sets, tokenizer, model, batch_size, device, split=True):
-    """What one caption reworded scores, as a ceiling. One-phrase captions are
-    skipped, since there is nothing to reorder."""
-    # First caption of each scene only, since reordering the rest measures the
-    # same thing again
-    usable = [c[0] for c in caption_sets if len(c[0].split(". ")) > 1]
-    if not usable:
-        return None
-    # Same caption count as the real scenes, so the pair counts match
-    per_scene = round(statistics.fmean(len(c) for c in caption_sets))
-    shuffled = [make_caption_orderings(caption, per_scene) for caption in usable]
-    vectors = embed([c for group in shuffled for c in group],
-                    tokenizer, model, batch_size, device, split)
-    return summarize(shuffled, vectors)
-
-
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="Cosine similarity between an LLM's captions for the same scene.")
     parser.add_argument("--input", required=True,
                         help="JSON dataset from llm_ascii_to_caption.py or MarioMaker_llm_captions.py.")
-    parser.add_argument("--caption_key", default=None,
+    parser.add_argument("--caption_key", required=True,
                         help="Entry key holding the caption list, e.g. "
-                             "'gemma3:12b_captions'. Omit for the legacy "
-                             "caption/caption1..N fields.")
+                             "'gemma3:12b_captions'.")
     parser.add_argument("--encoder", action="append", default=None,
                         help=f"Encoder to embed with, repeated for several. Known good: "
                              f"{MINILM}, {CLIP}, {T5}. Default: {MINILM}.")
@@ -184,8 +158,7 @@ def parse_args(argv=None):
     parser.add_argument("--batch_size", type=int, default=256,
                         help="Captions per forward pass. Default: 256.")
     parser.add_argument("--baseline", action="store_true",
-                        help="Also score unrelated captions and reorderings of one "
-                             "caption, as reference scores.")
+                        help="Also score captions from unrelated scenes as a reference.")
     parser.add_argument("--per_scene", action="store_true",
                         help="Also write every scene's captions, pair similarities, "
                              "average and standard deviation. Unsafe on a large, full dataset.")
@@ -213,7 +186,7 @@ def main(argv=None):
         args.input, args.caption_key, args.limit, args.expected_captions)
     if not caption_sets:
         sys.exit(f"ERROR: no scenes with {args.expected_captions} usable captions in {args.input} "
-                 f"(looked for {args.caption_key or 'caption/caption1..N'})")
+                 f"(looked for {args.caption_key})")
 
     summary = {"input": str(args.input), "caption_key": args.caption_key,
                "device": device, "split_sentences": args.split_sentences,
@@ -231,9 +204,6 @@ def main(argv=None):
         score = summarize(caption_sets, vectors, args.per_scene, indices)
         if args.baseline:
             score["floor_unrelated_scenes"] = floor_score(caption_sets, vectors)
-            score["ceiling_reordered_phrases"] = ceiling_score(
-                caption_sets, tokenizer, model, args.batch_size, device,
-                args.split_sentences)
         summary["encoders"][name] = score
         if score:
             print(f"Average pairwise cosine similarity: "

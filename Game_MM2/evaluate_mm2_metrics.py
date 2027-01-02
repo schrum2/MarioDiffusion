@@ -27,6 +27,11 @@ import json
 import os
 
 import util.common_settings as common_settings
+from util.caption_sources import (
+    caption_source_output_files,
+    has_rule_based_prompt,
+    rule_based_caption,
+)
 from Game_MM2.MarioMaker_create_ascii_captions import build_id_to_char
 from captions.MM2_caption_match import compare_captions, extract_topics
 from util.mm2_metrics import (
@@ -157,15 +162,20 @@ def compute_metrics(json_path, real_json=None, tileset=common_settings.MM2_TILES
     elif real_json and debug:
         print(f"Skipping AMED_real: real dataset not found at {real_json}")
 
-    pairs = [(entry["prompt"], entry["caption"]) for entry in data
-             if entry.get("prompt") and entry.get("caption")]
+    # LLM prompts have a generated rule-based description too, but comparing those
+    # different caption styles is misleading. Keep them out unless generation saved
+    # an explicit adherence score; legacy rule-based entries still use their caption key.
+    scored_entries = [entry for entry in data
+                      if entry.get("prompt") and rule_based_caption(entry)
+                      and (has_rule_based_prompt(entry) or entry.get("score") is not None)]
+    pairs = [(entry["prompt"], rule_based_caption(entry)) for entry in scored_entries]
     if pairs and not skip_adherence:
         if debug:
             print(f"Scoring caption adherence on {len(pairs)} prompt/caption pairs...")
         # Trust scores saved at generation time when present; otherwise rescore.
-        scores = [entry["score"] if "score" in entry
-                  else compare_captions(entry["prompt"], entry["caption"])
-                  for entry in data if entry.get("prompt") and entry.get("caption")]
+        scores = [entry["score"] if entry.get("score") is not None
+                  else compare_captions(entry["prompt"], rule_based_caption(entry))
+                  for entry in scored_entries]
         perfect = sum(1 for s in scores if s >= 1.0)
         metrics["average_caption_score"] = sum(scores) / len(scores)
         metrics["perfect_caption_matches"] = perfect
@@ -274,12 +284,23 @@ def evaluate_mm2_metrics(model_path, game="MM2", override=False, debug=False, us
         print(f"Error: Model type not recognized in path - {model_path}")
         raise ValueError(f"Model type not recognized in path: {model_path}")
 
+    # Caption-source files share the real-sample directory but have independent metrics.
+    # The helper excludes all_levels_full.json and the scene-variation summary.
+    if "real" in paths:
+        real_dir = os.path.dirname(paths["real"])
+        paths.update({
+            f"real_{source}": source_path
+            for source, source_path in caption_source_output_files(real_dir).items()
+        })
+
     for key, json_path in paths.items():
         if not os.path.isfile(json_path):
             if debug:
                 print(f"Warning: {key} file not found at {json_path}")
             continue
         suffix = "_full" if key == "real_full" else ""
+        if key.startswith("real_") and key != "real_full":
+            suffix = f"_{key[len('real_'):]}"
         output_file = os.path.join(os.path.dirname(json_path), f"evaluation_metrics{suffix}.json")
         if debug:
             print(f"Processing {key} metrics...")

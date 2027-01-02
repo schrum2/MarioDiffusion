@@ -5,7 +5,7 @@ import random
 from captions.caption_match import TOPIC_KEYWORDS as MARIO_TOPIC_KEYWORDS
 from captions.LR_caption_match import TOPIC_KEYWORDS as LR_TOPIC_KEYWORDS
 from captions.MM_caption_match import TOPIC_KEYWORDS as MM_TOPIC_KEYWORDS
-from util.caption_sources import rule_based_caption
+from util.caption_sources import LEGACY_CAPTION_KEY, RULE_BASED_CAPTION_KEY, rule_based_caption
 
 
 """
@@ -16,7 +16,7 @@ COMMAND LINE: python split_data.py --json_file SMB1_LevelsAndCaptions-regular-te
 # supports legacy Game_Mario datasets. These are the only captions
 # worded from the fixed topic vocabulary, so they are the only ones coverage can be checked
 # against; captions under any other key come from an LLM, which words scenes freely.
-DETERMINISTIC_CAPTION_KEYS = ("rule_based_caption", "caption")
+DETERMINISTIC_CAPTION_KEYS = (RULE_BASED_CAPTION_KEY, LEGACY_CAPTION_KEY)
 
 
 def caption_text(entry, caption_key):

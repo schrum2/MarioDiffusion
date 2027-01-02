@@ -1,3 +1,5 @@
+"""Evaluate order invariance for rule-based prompts; LLM-caption datasets are rejected."""
+
 import argparse
 import itertools
 import os
@@ -12,6 +14,9 @@ from evaluate_caption_adherence import calculate_caption_score_and_samples  # ad
 import matplotlib.pyplot as plt
 import matplotlib
 import json
+from util.caption_sources import (
+    RULE_BASED_CAPTION_KEY, has_llm_caption_sources, rule_based_caption,
+)
 from tqdm import tqdm
 
 import numpy as np
@@ -23,7 +28,7 @@ from models.pipeline_loader import get_pipeline
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Evaluate caption order tolerance for a diffusion model.")
+    parser = argparse.ArgumentParser(description="Evaluate order invariance for rule-based captions.")
     parser.add_argument("--model_path", type=str, required=True, help="Path to the trained diffusion model")
     parser.add_argument("--caption", type=str, required=False, default=None, help="Caption to evaluate, phrases separated by periods")
     parser.add_argument("--tileset", type=str, help="Path to the tileset JSON file")
@@ -51,9 +56,12 @@ def setup_environment(seed):
 def load_captions_from_json(json_path):
     with open(json_path, 'r', encoding='utf-8') as f:
         data = json.load(f)
-    # If the JSON is a list of dicts with a "caption" key
-    captions = [entry.get("rule_based_caption", entry.get("caption")) for entry in data
-                if entry.get("rule_based_caption") or entry.get("caption")]
+    if has_llm_caption_sources(data):
+        raise ValueError(
+            "Caption-order tolerance only supports rule-based captions; "
+            f"LLM caption sources were found in {json_path}."
+        )
+    captions = [caption for entry in data if (caption := rule_based_caption(entry))]
     return captions
 
 def creation_of_parameters(caption, max_permutations):
@@ -101,7 +109,7 @@ def creation_of_parameters(caption, max_permutations):
         perm_captions = ['.'.join(perm) + '.' for perms in permutations_cap for perm in perms]
 
      # Create a list of dicts as expected by LevelDataset
-    caption_data = [{"scene": None, "caption": cap} for cap in perm_captions]
+    caption_data = [{"scene": None, RULE_BASED_CAPTION_KEY: cap} for cap in perm_captions]
 
     # Initialize dataset
     dataset = LevelDataset(
@@ -194,7 +202,7 @@ def main():
             
             if args.save_as_json:
                 result_entry = {
-                        "Caption": one_caption,
+                        RULE_BASED_CAPTION_KEY: one_caption,
                         "Average score for all permutations": avg_score,
                         "Standard deviation": std_dev_score,
                         "Minimum score": min_score,
@@ -259,7 +267,7 @@ def main():
                 # Multiple captions (permuted)
                 for i, score in enumerate(all_avg_scores):
                     result_entry = {
-                        "Caption": caption[i] if i < len(caption) else "N/A",
+                        RULE_BASED_CAPTION_KEY: caption[i] if i < len(caption) else "N/A",
                         "Average score for all permutations": score,
                         #"samples": all_samples[i].tolist() if hasattr(all_samples, "__getitem__") else None,
                         #"prompt": all_prompts[i] if i < len(all_prompts) else "N/A"
@@ -268,7 +276,7 @@ def main():
             else:
                 # Single caption
                 result_entry = {
-                    "caption": caption,
+                    RULE_BASED_CAPTION_KEY: caption,
                     "avg_score": avg_score,
                     "samples": all_samples.tolist(),
                     "prompts": all_prompts
