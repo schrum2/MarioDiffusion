@@ -265,7 +265,7 @@ WHAT YOU MAY DESCRIBE
 
 Only describe concepts that are actually present in the metadata's object tile counts or terrain analysis, or that you can directly see in the grid using the symbol dictionary. Do not invent features. Concepts you may draw on, when present:
 
-- terrain shape (floor, ceiling, gaps, hills, staircases, slopes, platforms, bridges, walls, pillars, towers, chambers, enclosed rooms, etc.) and its direction (ascending/descending) when relevant
+- terrain shape (floor, ceiling, gaps, hills, staircases, slopes, platforms, bridges, walls, pillars, towers, chambers, enclosed rooms, etc.); always state whether a staircase ascends or descends
 - region structure (separate sections, dividers, left/center/right layout)
 - block materials (ground, hard block, brick, ice block, note block, stone, etc.) when a structure is clearly made of one recognizable material
 - pipes, doors, warps, and other traversal elements
@@ -292,7 +292,7 @@ WHAT TO AVOID
 # sliced to the requested caption count when building the example.
 _EXAMPLE_CAPTIONS = [
     "the level begins on flat ground before climbing a set of steps toward the right side. two goombas patrol the lower section, and a pipe sits near the far right edge of the level.",
-    "a short level with a rising staircase, a couple of goombas, and a pipe near the end.",
+    "a short level with an ascending staircase, a couple of goombas, and a pipe near the end.",
     "rising terrain on the right with goombas below and a pipe at the far end.",
     "ascending staircase. two goombas. one pipe right.",
     "flat ground, a pipe, and a couple of enemies.",
