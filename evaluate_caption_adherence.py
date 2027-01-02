@@ -331,10 +331,18 @@ def score_dataset_captions(args, device, clip_model, clip_processor, game):
             continue
 
         if args.caption_source_keys:
-            keys_present = [key for key in args.caption_source_keys if entry.get(key)]
+            sources = []
+            for requested_key in args.caption_source_keys:
+                key, value = requested_key, entry.get(requested_key)
+                if requested_key == RULE_BASED_CAPTION_KEY and not value:
+                    value = rule_based_caption(entry)
+                    key = rule_based_caption_key(entry)
+                if value:
+                    sources.append((key, value))
         else:
-            keys_present = [None] if rule_based_caption(entry) else []
-        if not keys_present:
+            caption = rule_based_caption(entry)
+            sources = [(None, caption)] if caption else []
+        if not sources:
             continue
 
         scene_image = render_scene_image_from_scene(scene, game)
@@ -343,8 +351,7 @@ def score_dataset_captions(args, device, clip_model, clip_processor, game):
         image_embed = compute_clip_image_embedding(scene_image, clip_model, clip_processor, device)
 
         entry_scored = False
-        for key in keys_present:
-            value = entry[key] if key is not None else rule_based_caption(entry)
+        for key, value in sources:
             is_list = isinstance(value, list)
             captions = value if is_list else [value]
 
@@ -776,7 +783,7 @@ def main():
                 else:  # Mario
                     caption = assign_caption(scene, id_to_char, char_to_id, tile_descriptors, False, args.describe_absence)
                 entry[RULE_BASED_CAPTION_KEY] = caption
-                if have_compare_scores:
+                if have_compare_scores and compare_all_scores[idx] is not None:
                     entry["score"] = compare_all_scores[idx]
                 if have_clip_scores:
                     entry["clip_score"] = clip_all_scores[idx]
@@ -856,6 +863,10 @@ def expand_caption_items(data, caption_source_keys=None):
         if caption_source_keys:
             for key in caption_source_keys:
                 value = entry.get(key)
+                source_key = key
+                if key == RULE_BASED_CAPTION_KEY and not value:
+                    value = rule_based_caption(entry)
+                    source_key = rule_based_caption_key(entry)
                 if isinstance(value, list):
                     captions = enumerate(value)
                 elif isinstance(value, str) and value:
@@ -870,8 +881,8 @@ def expand_caption_items(data, caption_source_keys=None):
                         "prompt": caption,
                         "scene": entry.get("scene"),
                         "metadata": {
-                            "caption_key": key,
-                            "caption_source_key": key,
+                            "caption_key": source_key,
+                            "caption_source_key": source_key,
                             "caption_index": cidx,
                             "source_index": idx,
                             "source_id": source_name,

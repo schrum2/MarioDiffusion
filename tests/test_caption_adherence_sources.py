@@ -68,6 +68,13 @@ class CaptionAdherenceSourcesTests(unittest.TestCase):
         self.assertEqual([i["metadata"]["caption_key"]
                           for i in evaluation.expand_caption_items(self.data)],
                          ["rule_based_caption", "caption"])
+        legacy_source = evaluation.expand_caption_items(
+            [{"caption": "legacy"}], ["rule_based_caption"])
+        self.assertEqual(
+            [(item["prompt"], item["metadata"]["caption_key"])
+             for item in legacy_source],
+            [("legacy", "caption")],
+        )
         self.assertEqual([i["caption_key"] for i in
                           evaluation.expand_mm2_caption_items(self.data, False)],
                          ["rule_based_caption", "caption"])
@@ -166,6 +173,8 @@ class CaptionAdherenceSourcesTests(unittest.TestCase):
             {"scene": [[0]], "prompt": "old", "caption": "old"},
             {"scene": [[0]], "prompt": "llm", "rule_based_caption": "generated",
              "caption_key": "qwen"},
+            {"scene": [[0]], "prompt": "llm null score", "rule_based_caption": "generated",
+             "caption_key": "qwen", "score": None},
         ]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "levels.json"

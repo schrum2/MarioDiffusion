@@ -167,13 +167,13 @@ def compute_metrics(json_path, real_json=None, tileset=common_settings.MM2_TILES
     # an explicit adherence score; legacy rule-based entries still use their caption key.
     scored_entries = [entry for entry in data
                       if entry.get("prompt") and rule_based_caption(entry)
-                      and (has_rule_based_prompt(entry) or "score" in entry)]
+                      and (has_rule_based_prompt(entry) or entry.get("score") is not None)]
     pairs = [(entry["prompt"], rule_based_caption(entry)) for entry in scored_entries]
     if pairs and not skip_adherence:
         if debug:
             print(f"Scoring caption adherence on {len(pairs)} prompt/caption pairs...")
         # Trust scores saved at generation time when present; otherwise rescore.
-        scores = [entry["score"] if "score" in entry
+        scores = [entry["score"] if entry.get("score") is not None
                   else compare_captions(entry["prompt"], rule_based_caption(entry))
                   for entry in scored_entries]
         perfect = sum(1 for s in scores if s >= 1.0)
