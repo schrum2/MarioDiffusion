@@ -84,7 +84,8 @@ set TEST_DATA=%DATA_PATH%-test.json
 REM RandomTest captions have no source scene, so randomize the generated width across the
 REM training width range. --width_range_json supplies that range for models trained before
 REM training_widths.json existed; newer models also carry it in the model directory.
-if /I not "%DATA_TYPE%"=="llm" (
+REM Skip random captions for MM2 and MMLV.
+if /I not "%DATA_TYPE%"=="llm" if /I not "%GAME%"=="MM2" if /I not "%GAME%"=="MMLV" (
     python evaluate_caption_adherence.py --model_path %MODEL_PATH% --save_as_json --json %DATA_PREFIX%_RandomTest-%DATA_TYPE%.json --output_dir samples-from-random-%DATA%-captions --random_width --width_range_json %DATA_PREFIX%_LevelsAndCaptions-%DATA_TYPE%.json --game %GAME% %DESCRIBE_ABSENCE_FLAG%
     if /I "%COMPARE_CHECKPOINTS%"=="yes" (
         python evaluate_caption_adherence.py --model_path %MODEL_PATH% --save_as_json --json %DATA_PREFIX%_RandomTest-%DATA_TYPE%.json --compare_checkpoints --random_width --width_range_json %DATA_PREFIX%_LevelsAndCaptions-%DATA_TYPE%.json --game %GAME% %DESCRIBE_ABSENCE_FLAG%
