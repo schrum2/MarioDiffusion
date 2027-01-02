@@ -33,6 +33,7 @@ from util.caption_sources import LEGACY_CAPTION_KEY, RULE_BASED_CAPTION_KEY, rul
 import os
 import random
 import sys
+import tempfile
 import webbrowser
 
 import torch
@@ -98,6 +99,8 @@ class TileViewer(tk.Tk):
         # --- state -----------------------------------------------------
         self.dataset = []
         self.regenerated_captions = {}
+        self.unsaved_changes = False
+        self.bare_scene_dataset = False
         self.id_to_char = {}
         self.current_sample_idx = 0
         self.current_caption_idx = 0  # which value of the picked attribute is shown
@@ -198,6 +201,7 @@ class TileViewer(tk.Tk):
         tk.Button(frame, text="Select Dataset", command=self.load_dataset).pack(side=tk.LEFT, padx=2)
         tk.Button(frame, text="Select Tileset", command=self.load_tileset).pack(side=tk.LEFT, padx=2)
         tk.Button(frame, text="Export Scene as Text", command=self.export_current_scene).pack(side=tk.LEFT, padx=2)
+        tk.Button(frame, text="Save Dataset As...", command=self.save_dataset_as).pack(side=tk.LEFT, padx=2)
         # A "Load Model" button sat here; removed with the in-browser generation
         # feature (see the commented-out load_model/generate_from_scene methods below).
 
@@ -213,6 +217,7 @@ class TileViewer(tk.Tk):
                         variable=self.describe_absence).pack(anchor=tk.W)
 
         tk.Button(checkbox_frame, text="Regenerate Caption", command=self.regenerate_caption).pack(side=tk.LEFT, padx=5)
+        tk.Button(checkbox_frame, text="Edit Scene", command=self.edit_current_scene).pack(side=tk.LEFT, padx=5)
         tk.Button(checkbox_frame, text="Toggle View Mode", command=self.toggle_view_mode).pack(side=tk.LEFT, padx=5)
         tk.Button(checkbox_frame, text="Toggle A* Path", command=self.toggle_astar_path).pack(side=tk.LEFT, padx=5)
 
@@ -385,19 +390,28 @@ class TileViewer(tk.Tk):
         # --- Game selector -----------------------------------------------
         def on_game_select(event=None):
             game_display_var = self.game_display_var.get()
-            self.game.set(common_settings.GAME_DISPLAY_MAPPING.get(game_display_var, game_display_var))
-
-            config = common_settings.get_game_config(self.game.get())
+            new_game = common_settings.GAME_DISPLAY_MAPPING.get(game_display_var, game_display_var)
+            config = common_settings.get_game_config(new_game)
             new_tileset_path = config["tileset"]
             tileset_changed = (new_tileset_path and os.path.isfile(new_tileset_path)
                                 and new_tileset_path != self.tileset_path)
-            if tileset_changed:
-                self.tileset_path = new_tileset_path
-
-            self._update_game_specific_controls()
-
+            old_game = self.game.get()
+            self.game.set(new_game)
             if tileset_changed and self.dataset_path and self.tileset_path:
-                self.load_files_from_paths(self.dataset_path, self.tileset_path)
+                loaded = False
+                try:
+                    loaded = self.load_files_from_paths(self.dataset_path, new_tileset_path)
+                finally:
+                    if not loaded:
+                        self.game.set(old_game)
+                        self.game_display_var.set(common_settings.GAME_ALIASES[old_game])
+                if not loaded:
+                    return
+            elif tileset_changed:
+                self.tileset_path = new_tileset_path
+            self._update_game_specific_controls()
+            if self.dataset:
+                self.redraw()
 
         game_display = common_settings.GAME_ALIASES[game]
         self.game_display_var = tk.StringVar(value=game_display)
@@ -543,34 +557,53 @@ class TileViewer(tk.Tk):
         path = filedialog.askopenfilename(title="Select dataset JSON")
         if not path:
             return
-        self.dataset_path = path
-        if self.dataset_path and self.tileset_path:
-            self.load_files_from_paths(self.dataset_path, self.tileset_path)
+        if self.tileset_path:
+            self.load_files_from_paths(path, self.tileset_path)
+        else:
+            self.dataset_path = path
 
     def load_tileset(self):
         path = filedialog.askopenfilename(title="Select tileset JSON")
         if not path:
             return
-        self.tileset_path = path
-        if self.dataset_path and self.tileset_path:
-            self.load_files_from_paths(self.dataset_path, self.tileset_path)
+        if self.dataset_path:
+            self.load_files_from_paths(self.dataset_path, path)
+        else:
+            self.tileset_path = path
+
+    def _confirm_discard_changes(self):
+        return not self.unsaved_changes or messagebox.askyesno(
+            "Unsaved changes",
+            "Discard unsaved scene or caption changes? Use Save Dataset As to keep them.",
+        )
 
     def load_files_from_paths(self, dataset_path, tileset_path):
+        if not self._confirm_discard_changes():
+            return False
         print("DATASET =", dataset_path)
         print("TILESET =", tileset_path)
 
-        self.dataset_path = dataset_path
         try:
             with open(dataset_path, 'r', encoding='utf-8') as f:
-                self.dataset = json.load(f)
-            self.regenerated_captions.clear()
+                dataset = json.load(f)
 
             # Datasets usually hold both scenes and captions, but a bare list of
             # scene grids is converted to dict form with an empty caption.
-            if isinstance(self.dataset, list) and all(isinstance(item, list) for item in self.dataset):
-                self.dataset = [{'scene': item, RULE_BASED_CAPTION_KEY: ''} for item in self.dataset]
+            bare_scene_dataset = isinstance(dataset, list) and all(isinstance(item, list) for item in dataset)
+            if bare_scene_dataset:
+                dataset = [{'scene': item, RULE_BASED_CAPTION_KEY: ''} for item in dataset]
 
-            _, self.id_to_char, self.char_to_id, self.tile_descriptors = extract_tileset(tileset_path)
+            _, id_to_char, char_to_id, tile_descriptors = extract_tileset(tileset_path)
+            self.dataset = dataset
+            self.dataset_path = dataset_path
+            self.tileset_path = tileset_path
+            self.bare_scene_dataset = bare_scene_dataset
+            self.id_to_char = id_to_char
+            self.char_to_id = char_to_id
+            self.tile_descriptors = tile_descriptors
+            self.regenerated_captions.clear()
+            self.unsaved_changes = False
+            self.clear_composed_level()
             self.color_map = self._build_color_map()
             # Start the new dataset at the first sample and its first caption.
             self.current_sample_idx = 0
@@ -580,6 +613,7 @@ class TileViewer(tk.Tk):
             if hasattr(self, "filter_var"):
                 self.filter_var.set("")
             self.redraw()
+            return True
         except Exception as e:
             print(f"Error loading files: {e}")
             raise e
@@ -750,7 +784,7 @@ class TileViewer(tk.Tk):
                 matching_phrases = []
                 if 'details' in sample:
                     for phrase, coords in sample['details'].items():
-                        if (y, x) in coords:
+                        if (y, x) in coords or (isinstance(coords, list) and [y, x] in coords):
                             matching_phrases.append(phrase)
 
                 if not matching_phrases:
@@ -1131,6 +1165,7 @@ class TileViewer(tk.Tk):
         sample['captions'] = [caption]
         sample['details'] = details
         self.regenerated_captions[self.current_sample_idx] = caption
+        self.unsaved_changes = True
         # jump the dropdown to the new caption
         self.attr_var.set(RULE_BASED_CAPTION_KEY)
         self.current_caption_idx = 0
@@ -1284,6 +1319,57 @@ class TileViewer(tk.Tk):
     # -----------------------------------------------------------------
     # 9. Composed level management
     # -----------------------------------------------------------------
+    def edit_current_scene(self):
+        if not self.dataset:
+            messagebox.showerror("Edit Scene", "No scene to edit.")
+            return
+        self._open_scene_editor(self.current_sample_idx)
+
+    def _open_scene_editor(self, dataset_idx, extra_on_save=None):
+        dataset = self.dataset
+        scene = dataset[dataset_idx]['scene']
+        original_scene = [list(row) for row in scene]
+        editor_window = tk.Toplevel(self)
+        editor_window.title("Level Editor")
+
+        def on_save(updated_scene):
+            if self.dataset is not dataset:
+                messagebox.showerror("Edit Scene", "The dataset changed while the editor was open; the edit was not applied.")
+                return
+            if dataset[dataset_idx]['scene'] != original_scene:
+                messagebox.showerror("Edit Scene", "This scene changed while the editor was open; the edit was not applied.")
+                return
+            self._apply_scene_edit(dataset_idx, updated_scene)
+            if extra_on_save:
+                extra_on_save(updated_scene)
+
+        LevelEditor(
+            editor_window, scene, self.id_to_char, self.char_to_id,
+            self.tile_descriptors, self.game.get(), on_save=on_save
+        )
+
+    def _apply_scene_edit(self, dataset_idx, updated_scene):
+        sample = self.dataset[dataset_idx]
+        if sample['scene'] == updated_scene:
+            return
+        sample['scene'] = [list(row) for row in updated_scene]
+        sample.pop('details', None)
+        self.regenerated_captions.pop(dataset_idx, None)
+        self.unsaved_changes = True
+        for idx, sample_idx in enumerate(self.added_sample_indexes):
+            if sample_idx == dataset_idx:
+                self.composed_thumbnails[idx] = self._make_thumbnail(sample['scene'])
+        self.redraw_composed_thumbnails()
+        if self.current_sample_idx == dataset_idx:
+            self.show_real = False
+            self.show_real_var.set(False)
+            self.redraw()
+        messagebox.showinfo(
+            "Scene edited",
+            "The scene was updated in memory. Existing captions may no longer match; "
+            "use Regenerate Caption to update the rule-based caption.",
+        )
+
     @property
     def composed_scenes(self):
         """Read-only view of the scenes currently added to the composed level, in
@@ -1382,29 +1468,7 @@ class TileViewer(tk.Tk):
         return concatenated_scene
 
     def edit_composed_scene(self, idx, extra_on_save=None):
-        """Open the LevelEditor for a scene in the composed level strip.
-
-        Writes the edit back into self.dataset (this browser stores composed
-        scenes as indexes into the dataset rather than a separate list) and
-        refreshes that thumbnail. extra_on_save, if given, is called with the
-        updated scene afterward - used by MegaManLayoutEditor to refresh its
-        own grid render."""
-        dataset_idx = self.added_sample_indexes[idx]
-        scene = self.dataset[dataset_idx]['scene']
-        editor_window = tk.Toplevel(self)
-        editor_window.title("Level Editor")
-
-        def on_save(updated_scene):
-            self.dataset[dataset_idx]['scene'] = updated_scene
-            self.composed_thumbnails[idx] = self._make_thumbnail(updated_scene)
-            self.redraw_composed_thumbnails()
-            if extra_on_save:
-                extra_on_save(updated_scene)
-
-        LevelEditor(
-            editor_window, scene, self.id_to_char, self.char_to_id,
-            self.tile_descriptors, self.game.get(), on_save=on_save
-        )
+        self._open_scene_editor(self.added_sample_indexes[idx], extra_on_save)
 
     def open_megaman_layout_editor(self):
         if not self._game_config()["is_megaman"]:
@@ -1560,6 +1624,69 @@ class TileViewer(tk.Tk):
             print(f"Composed level saved to {file_path}")
         except Exception as e:
             print(f"Failed to save composed level: {e}")
+
+    def save_dataset_as(self):
+        if not self.dataset:
+            messagebox.showerror("Save Dataset", "No dataset to save.")
+            return
+        source_path = self.dataset_path
+        source_name = os.path.splitext(os.path.basename(source_path))[0] if source_path else "dataset"
+        file_path = filedialog.asksaveasfilename(
+            defaultextension=".json",
+            filetypes=[("JSON files", "*.json"), ("All files", "*.*")],
+            title="Save Dataset As",
+            initialfile=f"{source_name}_edited.json",
+        )
+        if not file_path:
+            return
+        try:
+            same_path = source_path and (
+                os.path.normcase(os.path.realpath(file_path)) == os.path.normcase(os.path.realpath(source_path))
+                or (os.path.exists(file_path) and os.path.exists(source_path)
+                    and os.path.samefile(file_path, source_path))
+            )
+            if same_path:
+                messagebox.showerror("Save Dataset", "Choose a different file; the loaded dataset cannot be overwritten.")
+                return
+            if self.bare_scene_dataset and self.regenerated_captions:
+                if not messagebox.askyesno(
+                    "Save Dataset",
+                    "This dataset contains only scene grids. Regenerated captions cannot be saved "
+                    "in that format. Save the scenes without captions?",
+                ):
+                    return
+
+            if self.bare_scene_dataset:
+                output = [sample['scene'] for sample in self.dataset]
+            else:
+                output = []
+                for sample in self.dataset:
+                    entry = dict(sample)
+                    details = entry.get('details')
+                    if isinstance(details, dict):
+                        entry['details'] = {
+                            phrase: sorted(coords) if isinstance(coords, set) else coords
+                            for phrase, coords in details.items()
+                        }
+                    output.append(entry)
+            temp_path = None
+            try:
+                with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", dir=os.path.dirname(os.path.abspath(file_path)),
+                    prefix=".scene-dataset-", suffix=".tmp", delete=False,
+                ) as file:
+                    temp_path = file.name
+                    json.dump(output, file, ensure_ascii=False, indent=2)
+                    file.write("\n")
+                os.replace(temp_path, file_path)
+            finally:
+                if temp_path and os.path.exists(temp_path):
+                    os.remove(temp_path)
+        except (OSError, UnicodeError, TypeError, ValueError) as e:
+            messagebox.showerror("Save Dataset", f"Failed to save dataset:\n{e}")
+            return
+        self.unsaved_changes = bool(self.bare_scene_dataset and self.regenerated_captions)
+        messagebox.showinfo("Save Dataset", f"Dataset saved to:\n{file_path}")
 
     def export_current_scene(self):
         """Save the full ASCII scene, displayed text, and sample metadata."""
@@ -1752,6 +1879,8 @@ class TileViewer(tk.Tk):
     # 11. App lifecycle
     # -----------------------------------------------------------------
     def on_close(self):
+        if not self._confirm_discard_changes():
+            return
         self.destroy()
         sys.exit(0)
 
