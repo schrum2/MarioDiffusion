@@ -4,6 +4,8 @@ import sys
 import torch
 from diffusers import UNet2DModel, UNet2DConditionModel, DDPMScheduler
 from diffusers.optimization import get_cosine_schedule_with_warmup 
+from diffusers.training_utils import EMAModel
+from util.ema_training import cpu_parameters, ema_weights, update_ema
 from tqdm.auto import tqdm
 import random
 import numpy as np
@@ -143,6 +145,9 @@ def parse_args():
     parser.add_argument("--learning_rate", type=float, default=1e-4, help="Learning rate")
     parser.add_argument("--num_epochs", type=int, default=500, help="Number of training epochs")
     parser.add_argument("--gradient_accumulation_steps", type=int, default=1, help="Gradient accumulation steps")
+    parser.add_argument("--use_ema", action="store_true", help="Maintain CPU EMA weights for sampling, evaluation, and the exported model.")
+    parser.add_argument("--ema_decay", type=float, default=0.9999, help="Maximum EMA decay (0 <= decay < 1); larger values smooth weights over more optimizer steps. Diffusers gradually increases the decay at the start.")
+    parser.add_argument("--ema_update_after_step", type=int, default=0, help="Optimizer steps before EMA averaging begins; weights are copied directly until then.")
     parser.add_argument("--lr_warmup_percentage", type=float, default=0.05, help="Learning rate warmup portion") 
     parser.add_argument("--lr_scheduler_cycles", type=float, default=0.5, help="Number of cycles for the cosine learning rate scheduler")
     parser.add_argument(
@@ -382,6 +387,9 @@ def main():
         config = gen_train_help.load_config_from_json(args.config)
         args = gen_train_help.update_args_from_config(args, config)
         print("Training will use parameters from the config file.")
+
+    if not 0 <= args.ema_decay < 1 or args.ema_update_after_step < 0:
+        raise ValueError("--ema_decay must be in [0, 1) and --ema_update_after_step must be nonnegative")
 
     # Resolve after loading the config so CLI and JSON overrides have identical behavior.
     # Rule-based adherence is measured only against deterministic captions. When LLM sources
@@ -780,7 +788,7 @@ def main():
         os.makedirs(augmented_samples_dir, exist_ok=True)
   
     # Add function to log metrics
-    def log_metrics(epoch, loss, lr, step=None, val_loss=None):
+    def log_metrics(epoch, loss, lr, step=None, val_loss=None, ema_val_loss=None):
         if accelerator.is_local_main_process:
             log_entry = {
                 "epoch": epoch,
@@ -791,6 +799,8 @@ def main():
             }
             if val_loss is not None:
                 log_entry["val_loss"] = val_loss
+            if ema_val_loss is not None:
+                log_entry["ema_val_loss"] = ema_val_loss
             with open(log_file, 'a') as f:
                 f.write(json.dumps(log_entry) + '\n')
 
@@ -877,6 +887,11 @@ def main():
     have_best_checkpoint = False
     # Track the epoch of the last improvement
     best_epoch = 0
+    ema_model = None
+    ema_best_val_loss = float('inf')
+    ema_best_caption_score = float('-inf')
+    ema_best_epoch = 0
+    have_ema_best_checkpoint = False
     # If resuming training, load the latest checkpoint
     start_epoch = 0
     global_step = 0
@@ -998,16 +1013,47 @@ def main():
                 best_epoch = 0
                 epochs_since_improvement = 0
 
+            if args.use_ema:
+                ema_state_path = os.path.join(latest_ckpt, "ema_state.pt")
+                if not os.path.exists(ema_state_path):
+                    raise ValueError("Cannot resume with --use_ema: checkpoint has no EMA state")
+                ema_model = EMAModel(cpu_parameters(accelerator.unwrap_model(model)), decay=args.ema_decay,
+                                     update_after_step=args.ema_update_after_step)
+                ema_model.load_state_dict(torch.load(ema_state_path, map_location="cpu", weights_only=True))
+                if ema_model.decay != args.ema_decay or ema_model.update_after_step != args.ema_update_after_step:
+                    raise ValueError("EMA settings must match the resumed checkpoint")
+                ema_best_val_loss = early_stop_state.get("ema_best_val_loss", float('inf'))
+                ema_best_caption_score = early_stop_state.get("ema_best_caption_score", float('-inf'))
+                ema_best_epoch = early_stop_state.get("ema_best_epoch", 0)
+                ema_info_path = os.path.join(args.output_dir, "best_ema_model_info.json")
+                if os.path.isdir(os.path.join(args.output_dir, "checkpoint-ema-best")) and os.path.exists(ema_info_path):
+                    with open(ema_info_path) as f:
+                        ema_info = json.load(f)
+                    have_ema_best_checkpoint = (
+                        early_stop_state.get("best_model_criterion") == args.best_model_criterion
+                        and ema_info.get("criterion") == args.best_model_criterion
+                        and ema_info.get("best_epoch") == ema_best_epoch <= latest_epoch
+                    )
+                if not have_ema_best_checkpoint:
+                    ema_best_val_loss, ema_best_caption_score = float('inf'), float('-inf')
+                    ema_best_epoch, epochs_since_improvement = 0, 0
+            elif os.path.exists(os.path.join(latest_ckpt, "ema_state.pt")):
+                raise ValueError("Resuming an EMA run requires --use_ema")
+
             start_epoch = latest_epoch + 1
             global_step = infer_global_step_from_log(log_file)
             print(f"Resumed training from epoch {start_epoch}, global_step {global_step}")
         else:
             raise RuntimeError(f"No checkpoint found in {args.output_dir}. Please check the directory or remove it to start fresh.")
+
+    if args.use_ema and ema_model is None:
+        ema_model = EMAModel(cpu_parameters(accelerator.unwrap_model(model)), decay=args.ema_decay,
+                             update_after_step=args.ema_update_after_step)
             
     # REVISION CANDIDATE: extracted from the inline "Save model every N epochs" block below so
     # that both the periodic save and the new remote checkpoint-stop request (see
     # checkpoint_stop_requested() above) share one implementation.
-    def save_checkpoint(epoch, dir_name=None):
+    def save_checkpoint(epoch, dir_name=None, ema_only=False):
         """
         Saves a full checkpoint (model/optimizer/scheduler/early-stop state) to
         output_dir/dir_name, defaulting to output_dir/checkpoint-{epoch}. Passing an explicit
@@ -1038,7 +1084,18 @@ def main():
                 pipeline.give_sprite_scaling_factors(sprite_scaling_factors)
         # Wait for all processes to synchronize before saving
         accelerator.wait_for_everyone()
+        if ema_only:
+            with ema_weights(ema_model, accelerator.unwrap_model(model)):
+                pipeline.save_pretrained(checkpoint_dir)
+            return checkpoint_dir
         pipeline.save_pretrained(checkpoint_dir)
+        if ema_model is not None:
+            torch.save(ema_model.state_dict(), os.path.join(checkpoint_dir, "ema_state.pt"))
+            if dir_name != "checkpoint-best":
+                ema_dir_name = (f"checkpoint-ema-{epoch}" if dir_name is None
+                                else dir_name.replace("checkpoint-", "checkpoint-ema-", 1))
+                with ema_weights(ema_model, accelerator.unwrap_model(model)):
+                    pipeline.save_pretrained(os.path.join(args.output_dir, ema_dir_name))
         # Save optimizer state
         optimizer_path = os.path.join(checkpoint_dir, "optimizer.pt")
         torch.save(optimizer.state_dict(), optimizer_path)
@@ -1054,6 +1111,10 @@ def main():
             "epochs_since_improvement": epochs_since_improvement,
             "best_model_criterion": args.best_model_criterion
         }
+        if ema_model is not None:
+            early_stop_state.update(ema_best_val_loss=ema_best_val_loss,
+                                    ema_best_caption_score=ema_best_caption_score,
+                                    ema_best_epoch=ema_best_epoch)
         early_stop_path = os.path.join(checkpoint_dir, "early_stop_state.json")
         with open(early_stop_path, "w") as f:
             json.dump(early_stop_state, f)
@@ -1115,6 +1176,9 @@ def main():
                 if accelerator.sync_gradients:
                     accelerator.clip_grad_norm_(model.parameters(), args.max_grad_norm)
                 optimizer.step()
+                if ema_model is not None:
+                    update_ema(ema_model, accelerator.unwrap_model(model), accelerator.sync_gradients,
+                               accelerator.optimizer_step_was_skipped)
                 if args.lr_scheduler_type == "plateau":
                     # ReduceLROnPlateau is stepped once per validation (with the val_loss
                     # metric) further down, not once per batch. During the warmup window we
@@ -1160,6 +1224,10 @@ def main():
         avg_caption_score = None
         avg_clip_score = None
         avg_scene_clip_score = None
+        ema_val_loss = None
+        ema_caption_score = None
+        ema_clip_score = None
+        ema_scene_clip_score = None
         width_scores = {}
         bad_generated_scenes = []
         val_loss_improved = False
@@ -1453,6 +1521,33 @@ def main():
                     progress_bar.total += added_batches * remaining_epochs
                     progress_bar.refresh()
 
+            if ema_model is not None:
+                with ema_weights(ema_model, accelerator.unwrap_model(model)):
+                    ema_val_loss = 0.0
+                    val_generator = torch.Generator(device=accelerator.device).manual_seed(args.seed)
+                    with torch.no_grad():
+                        for val_batch in val_dataloader:
+                            ema_val_loss += process_diffusion_batch(
+                                args, model, val_batch, noise_scheduler, loss_fn, tokenizer_hf,
+                                text_encoder, accelerator, generator=val_generator
+                            ).item()
+                    ema_val_loss /= len(val_dataloader)
+                    if args.text_conditional and (args.plot_validation_caption_score or args.plot_clip_score):
+                        ema_result = calculate_caption_score_and_samples(
+                            accelerator.device, pipeline, caption_score_dataloader,
+                            args.num_inference_timesteps, guidance_scale, args.seed,
+                            id_to_char=id_to_char, char_to_id=char_to_id,
+                            tile_descriptors=tile_descriptors, describe_absence=args.describe_absence,
+                            output=False, height=scene_height, width=scene_width, match_scene_width=True,
+                            game=args.game, compute_score=args.plot_validation_caption_score,
+                            assign_caption_fn=mm2_assign_fn, compare_captions_fn=mm2_compare_fn,
+                            compute_clip=args.plot_clip_score and args.use_clip_score,
+                            clip_model=clip_model, clip_processor=clip_processor
+                        )
+                        ema_caption_score = ema_result["avg_score"]
+                        ema_clip_score = ema_result.get("avg_clip_score")
+                        ema_scene_clip_score = ema_result.get("avg_scene_clip_score")
+
             model.train()
 
             # Log caption match score
@@ -1461,6 +1556,7 @@ def main():
                     log_entry = {
                         "epoch": epoch,
                         "caption_score": avg_caption_score,
+                        **({"ema_caption_score": ema_caption_score} if ema_model is not None else {}),
                         "width_scores": width_scores,
                         "step": global_step,
                         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -1477,6 +1573,8 @@ def main():
                         "epoch": epoch,
                         "text_clip_score": avg_clip_score,
                         "scene_clip_score": avg_scene_clip_score,
+                        **({"ema_text_clip_score": ema_clip_score,
+                            "ema_scene_clip_score": ema_scene_clip_score} if ema_model is not None else {}),
                         "step": global_step,
                         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                     }
@@ -1528,14 +1626,46 @@ def main():
 
                 print(f"New best model at epoch {epoch} ({args.best_model_criterion}); saved to checkpoint-best.")
 
-            if args.use_early_stopping and have_best_checkpoint and not selected_improved:
-                epochs_since_improvement = epoch - best_epoch
+            ema_selected_improved = False
+            if ema_model is not None:
+                ema_selected_improved = metric_improved(
+                    args.best_model_criterion, ema_val_loss, ema_caption_score,
+                    ema_best_val_loss, ema_best_caption_score)
+                if metric_improved("val_loss", ema_val_loss, ema_caption_score,
+                                   ema_best_val_loss, ema_best_caption_score):
+                    ema_best_val_loss = ema_val_loss
+                if metric_improved("caption_score", ema_val_loss, ema_caption_score,
+                                   ema_best_val_loss, ema_best_caption_score):
+                    ema_best_caption_score = ema_caption_score
+                if ema_selected_improved:
+                    ema_best_epoch = epoch
+                    have_ema_best_checkpoint = True
+                    epochs_since_improvement = 0
+                    save_checkpoint(epoch, dir_name="checkpoint-ema-best", ema_only=True)
+                    if accelerator.is_local_main_process:
+                        with open(os.path.join(args.output_dir, "best_ema_model_info.json"), "w") as f:
+                            json.dump({
+                                "best_epoch": epoch, "criterion": args.best_model_criterion,
+                                "val_loss_at_best": ema_val_loss, "caption_score_at_best": ema_caption_score,
+                                "text_clip_score_at_best": ema_clip_score,
+                                "scene_clip_score_at_best": ema_scene_clip_score,
+                                "best_val_loss": ema_best_val_loss if ema_best_val_loss != float('inf') else None,
+                                "best_caption_score": ema_best_caption_score if ema_best_caption_score != float('-inf') else None,
+                            }, f)
+                    print(f"New best EMA model at epoch {epoch} ({args.best_model_criterion}); saved to checkpoint-ema-best.")
+
+            stopping_improved = ema_selected_improved if ema_model is not None else selected_improved
+            stopping_have_best = have_ema_best_checkpoint if ema_model is not None else have_best_checkpoint
+            stopping_best_epoch = ema_best_epoch if ema_model is not None else best_epoch
+            if args.use_early_stopping and stopping_have_best and not stopping_improved:
+                epochs_since_improvement = epoch - stopping_best_epoch
                 print(f"No improvement in {args.best_model_criterion} for {epochs_since_improvement}/{patience} epochs.")
                 if epochs_since_improvement >= patience:
                     early_stop = True
         
         # Log metrics including validation loss
-        log_metrics(epoch, avg_train_loss, lr_scheduler.get_last_lr()[0], val_loss=val_loss, step=global_step)
+        log_metrics(epoch, avg_train_loss, lr_scheduler.get_last_lr()[0], val_loss=val_loss,
+                    ema_val_loss=ema_val_loss, step=global_step)
 
         if args.auto_augment:
             log_dataset_growth(
@@ -1573,6 +1703,9 @@ def main():
         if epoch % args.save_image_epochs == 0 or epoch == args.num_epochs - 1:
             # Switch to eval mode
             model.eval()
+            sample_ema = ema_weights(ema_model, accelerator.unwrap_model(model)) if ema_model is not None else None
+            if sample_ema is not None:
+                sample_ema.__enter__()
             
             # Create the appropriate pipeline for generation
             if args.text_conditional:
@@ -1630,6 +1763,8 @@ def main():
             # TODO: Add prompt support
             if args.text_conditional:
                 visualize_samples(samples, os.path.join(args.output_dir, f"samples_epoch_{epoch}"), prompts=sample_captions, game=args.game)
+            if sample_ema is not None:
+                sample_ema.__exit__(None, None, None)
 
         # Save model every N epochs
         if epoch % args.save_model_epochs == 0 or epoch == args.num_epochs - 1:
@@ -1679,13 +1814,16 @@ def main():
         # "checkpoint-best" directory saved to disk during training (see save_checkpoint(...,
         # dir_name="checkpoint-best") in the validation block above) rather than from an
         # in-memory clone -- best_model_info.json was already written at that point too.
-        if have_best_checkpoint:
-            best_ckpt_dir = os.path.join(args.output_dir, "checkpoint-best")
-            print(f"\nLoading best model from {best_ckpt_dir} (best epoch {best_epoch}, criterion: {args.best_model_criterion})")
+        if have_ema_best_checkpoint or (ema_model is None and have_best_checkpoint):
+            best_ckpt_dir = os.path.join(args.output_dir, "checkpoint-ema-best" if ema_model is not None else "checkpoint-best")
+            export_best_epoch = ema_best_epoch if ema_model is not None else best_epoch
+            print(f"\nLoading best model from {best_ckpt_dir} (best epoch {export_best_epoch}, criterion: {args.best_model_criterion})")
             best_pipeline = get_pipeline(best_ckpt_dir)
             accelerator.unwrap_model(model).load_state_dict(best_pipeline.unet.state_dict())
 
         else:
+            if ema_model is not None:
+                ema_model.copy_to(accelerator.unwrap_model(model).parameters())
             if not args.val_json:
                 print("\nNo validation dataset; the final model reflects the last epoch trained.")
             else:
