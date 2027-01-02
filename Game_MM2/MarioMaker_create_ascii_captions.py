@@ -8,7 +8,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from captions.util import sorted_tile_chars, find_plateau_surfaces
+from captions.util import sorted_tile_chars, find_surface_lines
 from util.caption_sources import RULE_BASED_CAPTION_KEY
 
 # Tags used to describe tile properties rather than identity; everything in a
@@ -846,13 +846,16 @@ def assign_caption(scene, id_to_char, char_names, ground_chars=None,
 
     if solid is not None:
         terrain = solid_positions(scene, id_to_char, ground_chars | (block_chars or set()))
-        plateau_lines = find_plateau_surfaces(len(scene), len(scene[0]), solid, terrain)
+        plateau_lines = find_surface_lines(len(scene), len(scene[0]), solid, terrain, supported=True)
         if plateau_lines:
             add_to_caption(count_phrase(len(plateau_lines), "plateau"),
                            [(r, c) for r, start, end in plateau_lines for c in range(start, end + 1)])
 
+    described_platforms = set()
     for phrase, region in describe_terrain(scene, id_to_char, ground_chars, solid):
         add_to_caption(phrase, region)
+        if phrase.lower().split()[-1] in ("platform", "platforms"):
+            described_platforms.update(region)
 
     spoken = {}
     if block_chars:
@@ -860,6 +863,16 @@ def assign_caption(scene, id_to_char, char_names, ground_chars=None,
             scene, id_to_char, block_chars, char_names, solid)
         for phrase, region in block_phrases:
             add_to_caption(phrase, region)
+            if phrase.lower().split()[-1] in ("platform", "platforms"):
+                described_platforms.update(region)
+
+    if solid is not None:
+        platform_lines = find_surface_lines(len(scene), len(scene[0]), solid, terrain)
+        remaining = [(r, start, end) for r, start, end in platform_lines
+                     if any((r, c) not in described_platforms for c in range(start, end + 1))]
+        if remaining:
+            add_to_caption(count_phrase(len(remaining), "platform"),
+                           [(r, c) for r, start, end in remaining for c in range(start, end + 1)])
 
     big_chars = {char for char in loose_chars or () if char_names.get(char) in BIG_FORM_NAMES}
     big = big_form_blocks(scene, id_to_char, big_chars) if big_chars else {}

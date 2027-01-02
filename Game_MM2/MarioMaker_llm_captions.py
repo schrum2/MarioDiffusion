@@ -424,6 +424,8 @@ def build_prompt_log_text(num_captions, dict_string, metadata, grid_label, ascii
 def build_id_to_char(tileset_path):
     with open(tileset_path, "r", encoding="utf-8") as f:
         data = json.load(f)
+    if "tile_to_id" in data:
+        return {int(idx): char for char, idx in data["tile_to_id"].items()}
     tile_chars = sorted_tile_chars(data, extra_tile="_", key=lambda c: ord(c[0]))
     return {idx: char for idx, char in enumerate(tile_chars)}
 

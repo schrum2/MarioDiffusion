@@ -20,8 +20,8 @@ pluralize = True
 give_staircase_lengths = False
 small_levels = False # original behavior from AIIDE 2025 paper
 
-def find_plateau_surfaces(height, width, solid, terrain=None):
-    """Find flat solid surfaces with open space above and solid support below."""
+def find_surface_lines(height, width, solid, terrain=None, supported=False):
+    """Find horizontal terrain runs with open space above and the requested support."""
     terrain = solid if terrain is None else terrain
     lines = []
     for row in range(1, height - 1):
@@ -29,7 +29,7 @@ def find_plateau_surfaces(height, width, solid, terrain=None):
         for col in range(width + 1):
             qualifies = (col < width and (row, col) in terrain
                          and (row - 1, col) not in solid
-                         and (row + 1, col) in solid)
+                         and ((row + 1, col) in solid) == supported)
             if qualifies and start is None:
                 start = col
             elif not qualifies and start is not None:
