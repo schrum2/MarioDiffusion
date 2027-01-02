@@ -21,6 +21,8 @@ class RuleBasedPromptTests(unittest.TestCase):
 if importlib.util.find_spec("torch"):
     import torch
     import evaluate_caption_adherence as evaluation
+    import evaluate_metrics
+    from Game_MM2 import evaluate_mm2_metrics
 
 
 @unittest.skipUnless(importlib.util.find_spec("torch"), "torch is not installed")
@@ -48,6 +50,9 @@ class CaptionAdherenceSourcesTests(unittest.TestCase):
         self.assertEqual([i["metadata"]["caption_key"]
                           for i in evaluation.expand_caption_items(self.data)],
                          ["rule_based_caption", "caption"])
+        self.assertEqual([i["caption_key"] for i in
+                          evaluation.expand_mm2_caption_items(self.data, False)],
+                         ["rule_based_caption", "caption"])
 
     def test_selection_and_summary_include_all_scenes_and_zero_distances(self):
         entries = [
@@ -60,6 +65,7 @@ class CaptionAdherenceSourcesTests(unittest.TestCase):
         with patch.object(evaluation.random, "choice", side_effect=lambda values: values[-1]):
             selected, indices = evaluation.select_output_entries(entries, True)
         self.assertEqual(selected, [entries[2]])
+        self.assertEqual(evaluation.select_output_entries(entries, False), (entries, None))
         summary = evaluation.summarize_scene_caption_variation(entries, all_levels_indices=indices)
         group = summary["entries"][0]
         self.assertEqual(group["pair_count"], 3)
@@ -120,6 +126,35 @@ class CaptionAdherenceSourcesTests(unittest.TestCase):
                 self.assertEqual(first["caption_count"], 4)
                 self.assertEqual(first["pair_count"], 6)
                 self.assertTrue(all(ref["scene"] for ref in first["generated_scene_refs"]))
+
+    def test_metrics_accept_legacy_and_new_captions_without_scoring_llm_prompts(self):
+        data = [
+            {"scene": [[0]], "prompt": "new", "rule_based_caption": "new",
+             "caption_key": "rule_based_caption"},
+            {"scene": [[0]], "prompt": "old", "caption": "old"},
+            {"scene": [[0]], "prompt": "llm", "rule_based_caption": "generated",
+             "caption_key": "qwen"},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "levels.json"
+            out = Path(directory) / "metrics.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            with patch.object(evaluate_metrics, "average_min_edit_distance", return_value=0), \
+                 patch.object(evaluate_metrics, "count_broken_feature_mentions", return_value=(0, 3)), \
+                 patch.object(evaluate_metrics, "calculate_phrase_metrics", return_value={}), \
+                 patch.object(evaluate_metrics, "percent_perfect_match", return_value={}) as perfect:
+                evaluate_metrics.evaluate_all_levels(str(path), str(out), "Mario", "sample", False)
+            self.assertEqual(perfect.call_args.args[0], [("new", "new"), ("old", "old")])
+            self.assertTrue(out.exists())
+            with patch.object(evaluate_mm2_metrics, "build_id_to_char", return_value={}), \
+                 patch.object(evaluate_mm2_metrics, "broken_structure_metrics", return_value={}), \
+                 patch.object(evaluate_mm2_metrics, "average_min_edit_distance", return_value=(0, 3, 0)), \
+                 patch.object(evaluate_mm2_metrics, "source_group_metrics", return_value=None), \
+                 patch.object(evaluate_mm2_metrics, "compare_captions", return_value=1) as compare, \
+                 patch.object(evaluate_mm2_metrics, "phrase_targeting_metrics", return_value={}):
+                result = evaluate_mm2_metrics.compute_metrics(str(path), use_gpu=False)
+            self.assertEqual(result["average_caption_score"], 1)
+            self.assertEqual(compare.call_count, 2)
 
 
 if __name__ == "__main__":

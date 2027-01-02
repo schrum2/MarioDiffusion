@@ -627,8 +627,8 @@ def main():
             exit(1)
         scene_widths = {
             len(item["scene"][0])
-            for item in raw_data
-            if isinstance(item, dict) and item.get("scene") is not None
+            for item in prompt_items
+            if item.get("scene") is not None
         }
         if args.match_scene_width and any(item["scene"] is None for item in prompt_items):
             raise ValueError("--match_scene_width requires a scene for every selected caption")
