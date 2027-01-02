@@ -567,9 +567,11 @@ def base_is_clear(cells, solid, height):
 
 def climbs_steadily(profile):
     """True for a top edge that only goes one way and stops at three or more
-    different heights, since two heights is just an L. describe_surface is no help
-    here, its flat tolerance hides a staircase that rises one tile at a time."""
+    different heights, with each rise or drop at most one tile. describe_surface
+    is no help here, its flat tolerance hides a staircase that rises one tile at a time."""
     if len(set(profile)) < STAIRCASE_MIN_LEVELS:
+        return False
+    if any(abs(b - a) > 1 for a, b in zip(profile, profile[1:])):
         return False
     return (all(b <= a for a, b in zip(profile, profile[1:]))
             or all(b >= a for a, b in zip(profile, profile[1:])))

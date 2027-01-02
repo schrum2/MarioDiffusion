@@ -155,6 +155,11 @@ CHECKS = [
         "       HHHH         ",
         "     HHHHHH         ",
         FLOOR], ["hard block staircase"], []),
+    ("staircase with wide steps", [
+        "         HH         ",
+        "       HHHH         ",
+        "     HHHHHH         ",
+        FLOOR], ["hard block staircase"], []),
     ("filled in staircase", [
         "        H           ",
         "       HH           ",
