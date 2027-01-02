@@ -18,7 +18,8 @@ def _latest_checkpoint_with_unet(model_path):
     best = None
     for name in os.listdir(model_path):
         full = os.path.join(model_path, name)
-        if not (name.startswith("checkpoint-") and os.path.isdir(full)):
+        if not (name.startswith("checkpoint-") and name[len("checkpoint-"):].isdigit()
+                and os.path.isdir(full)):
             continue
         if not os.path.exists(os.path.join(full, "unet")):
             continue

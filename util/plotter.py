@@ -93,6 +93,13 @@ def general_update_plot(log_file, left_key, right_key, left_label, right_label, 
             ax.plot(x_values, left, 'b-', label=left_label)
             if right_x:
                 ax.plot(right_x, right_values, 'r-', label=right_label)
+            for key, label, color in ((left_key, left_label, 'b'), (right_key, right_label, 'r')):
+                if key is not None:
+                    ema_points = [(entry[x_key], entry["ema_" + key]) for entry in data
+                                  if entry.get("ema_" + key) is not None]
+                    if ema_points:
+                        ema_x, ema_values = zip(*ema_points)
+                        ax.plot(ema_x, ema_values, color=color, linestyle='--', label=f"EMA {label}")
             
             x_label = "Epoch" if x_key == "epoch" else "Step"
             ax.set_xlabel(x_label)

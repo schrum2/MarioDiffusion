@@ -1080,7 +1080,7 @@ def track_caption_adherence(args, device, dataloader, id_to_char, char_to_id, ti
         (int(d.split("-")[-1]), os.path.join(args.model_path, d))
         for d in os.listdir(args.model_path)
         if os.path.isdir(os.path.join(args.model_path, d)) and d.startswith("checkpoint-")
-        and d.split("-")[-1].isdigit()  # skip checkpoint-best
+        and d[len("checkpoint-"):].isdigit()  # skip best, last, and EMA checkpoints
     ]
     checkpoint_dirs = sorted(checkpoint_dirs, key=lambda x: x[0])
     if os.path.isdir(os.path.join(args.model_path, "unet")):

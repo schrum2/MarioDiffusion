@@ -47,6 +47,12 @@ pip install -r requirements.txt
 ```
 **NOTE:** Our code was developed on Windows machines using NVIDIA GPUs with CUDA support, and this requirements file will try to install PyTorch with CUDA 12.6 support. If this does not work, then you can install [PyTorch](https://pytorch.org/) on your own. Although it will be slower, we suspect that inference using pre-trained models will work even without CUDA support, though training models will likely be too slow to be feasible. 
 
+### EMA training
+
+Pass `--use_ema` to `train_diffusion.py` to maintain an exponential moving average of the UNet weights on the CPU. `--ema_decay` sets the maximum smoothing decay (default `0.9999`); `--ema_min_decay` sets its floor (default `0`), and `--ema_update_after_step` delays averaging by that many optimizer updates (default `0`). Diffusers gradually increases the decay; `--ema_warmup`, `--ema_inv_gamma`, and `--ema_power` optionally configure its power-law warmup. EMA updates only occur after successful optimizer steps. EMA requires extra CPU memory and a CPU/GPU weight transfer on each update and evaluation.
+
+Validation logs and plots include both raw and EMA metrics. With EMA enabled, early stopping and the exported root pipeline use the EMA checkpoint selected by `--best_model_criterion`; without a valid validation metric, the last EMA weights are exported instead. `best_ema_model_info.json` records that selection. Raw `checkpoint-N`, `checkpoint-best`, and `checkpoint-last` pipelines remain available, alongside `checkpoint-ema-N`, `checkpoint-ema-best`, and `checkpoint-ema-last` pipelines. Resume from the raw numbered checkpoints using the same EMA options so optimizer and EMA state are restored together.
+
 ## Details on different games
 
 After setting up the repo with the instructions above, follow one of the links below for more details about whatever game you are interested in.
