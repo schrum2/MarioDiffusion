@@ -116,64 +116,76 @@ CHECKS = [
         FLOOR], [], ["block platform", "block ledge"]),
     ("tower", ["   HH               "] * 5 + [FLOOR], ["hard block tower"], ["hard block column"]),
     ("floating column", ["   HH               "] * 5 + [SKY] * 3 + [FLOOR], ["hard block column"], ["hard block tower"]),
-    ("brick staircase", [
+    ("ascending brick staircase", [
         "        B           ",
         "       BB           ",
         "      BBB           ",
         "     BBBB           ",
-        FLOOR], ["block staircase"], []),
+        FLOOR], ["block ascending staircase"], ["block descending staircase"]),
     ("L shape", [
         "     H              ",
         "     H              ",
         "     H              ",
         "     HHHHHH         ",
-        FLOOR], [], ["staircase"]),
+        FLOOR], [], ["ascending staircase", "descending staircase"]),
     ("tall right wall and platform", [
         "           H        ",
     ] * 10 + [
         "          HH        ",
         "   HHHHHHHHH        ",
-        FLOOR], [], ["staircase"]),
+        FLOOR], [], ["ascending staircase", "descending staircase"]),
     ("tall left wall and platform", [
         "        H           ",
     ] * 10 + [
         "        HH          ",
         "        HHHHHHHHH   ",
-        FLOOR], [], ["staircase"]),
-    ("short staircase", [
+        FLOOR], [], ["ascending staircase", "descending staircase"]),
+    ("ascending short staircase", [
         "       H            ",
         "      HH            ",
         "     HHH            ",
-        FLOOR], ["hard block staircase"], []),
+        FLOOR], ["hard block ascending staircase"], ["hard block descending staircase"]),
     ("descending staircase", [
         "     H              ",
         "     HH             ",
         "     HHH            ",
-        FLOOR], ["hard block staircase"], []),
-    ("staircase with a landing", [
+        FLOOR], ["hard block descending staircase"], ["hard block ascending staircase"]),
+    ("ascending staircase with a landing", [
         "        HHH         ",
         "       HHHH         ",
         "     HHHHHH         ",
-        FLOOR], ["hard block staircase"], []),
-    ("staircase with wide steps", [
+        FLOOR], ["hard block ascending staircase"], ["hard block descending staircase"]),
+    ("ascending staircase with wide steps", [
         "         HH         ",
         "       HHHH         ",
         "     HHHHHH         ",
-        FLOOR], ["hard block staircase"], []),
-    ("filled in staircase", [
+        FLOOR], ["hard block ascending staircase"], ["hard block descending staircase"]),
+    ("filled in ascending staircase", [
         "        H           ",
         "       HH           ",
         "      HHH           ",
         "     HHHH           ",
         "     HHHH           ",
-        FLOOR], ["hard block staircase"], []),
-    ("staircase under a roof", [
+        FLOOR], ["hard block ascending staircase"], ["hard block descending staircase"]),
+    ("coins above an ascending staircase", [
+        "        c           ",
+        "       Hc           ",
+        "      HHc           ",
+        "     HHH            ",
+        FLOOR], ["hard block ascending staircase"], ["ground sloping"]),
+    ("single raised ground column", [
+        "               #    ",
+        "               #    ",
+        "               #    ",
+        "               #    ",
+        FLOOR], ["One solid column"], ["Stepped", "rising", "sloping"]),
+    ("ascending staircase under a roof", [
         "     ####           ",
         "        B           ",
         "       BB           ",
         "      BBB           ",
         "     BBBB           ",
-        FLOOR], [], ["staircase"]),
+        FLOOR], [], ["ascending staircase", "descending staircase"]),
 
     # coin and enemy arrangements
     ("row of coins", ["   ccccc            ", FLOOR], ["One line of coins"], []),
