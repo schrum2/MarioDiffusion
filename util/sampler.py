@@ -170,7 +170,8 @@ class SampleOutput:
             is_spawn = self.is_lr_spawn()
             scene = [[c for c in row] for row in self.level]
             lr_json = [{
-                "scene": scene
+                "scene": scene,
+                "caption": ""
             }]
             with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as tmp:
                 json.dump(lr_json, tmp, indent = 2)

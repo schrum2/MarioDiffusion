@@ -3,7 +3,6 @@ Latent noise for diffusion model input. Can be mutated to change the configurati
 """
 
 import random
-from util.caption_sources import RULE_BASED_CAPTION_KEY
 import torch
 import util.common_settings as common_settings
 
@@ -32,7 +31,6 @@ def perturb_latents(latents):
     return latents + LATENT_NOISE_SCALE * torch.randn_like(latents)
     
 class LatentGenome:
-    """A Mario level candidate whose caption and adherence score use rule-based captions."""
     def __init__(self, width, seed, steps, guidance_scale, randomize = True, parent_id = None, strength = 0.0, latents = None, scene = None, prompt = None, negative_prompt = None, caption = None, num_segments = 1):
 
         self.num_segments = num_segments
@@ -109,7 +107,7 @@ class LatentGenome:
             "latents" : self.latents,
             "prompt" : self.prompt,
             "negative_prompt" : self.negative_prompt,
-            RULE_BASED_CAPTION_KEY: self.caption,
+            "caption" : self.caption,
             "score" : self.score,
             "num_segments" : self.num_segments
         }
