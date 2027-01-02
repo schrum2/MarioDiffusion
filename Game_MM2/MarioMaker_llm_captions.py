@@ -273,11 +273,6 @@ Only describe concepts that are actually present in the metadata's object tile c
 - collectibles and power-ups, ideally with placement
 - rough quantities (one, two, three, a few, several, many) rather than exact tile counts for anything above three
 
-A platform is a single horizontal row of solid blocks with passable space immediately
-above AND below it. A flat surface with solid blocks directly beneath it is not a
-platform; call it a plateau when it has passable space above. A plateau is not a
-single row of blocks.
-
 You have free rein over how to organize and phrase this — which features to lead with, how to group them, and how much structural vocabulary to use. You do not need to follow a fixed checklist or priority order; just describe what's actually there in a way a person might.
 
 WHAT TO AVOID
@@ -424,8 +419,6 @@ def build_prompt_log_text(num_captions, dict_string, metadata, grid_label, ascii
 def build_id_to_char(tileset_path):
     with open(tileset_path, "r", encoding="utf-8") as f:
         data = json.load(f)
-    if "tile_to_id" in data:
-        return {int(idx): char for char, idx in data["tile_to_id"].items()}
     tile_chars = sorted_tile_chars(data, extra_tile="_", key=lambda c: ord(c[0]))
     return {idx: char for idx, char in enumerate(tile_chars)}
 
@@ -1242,7 +1235,7 @@ def generate_captions(dataset_path, tileset_path, output_path, model, url, timeo
                        backend="ollama", api_key=None, max_tokens=900, max_reprompts=3,
                        num_captions=5, prompt_log_file="MM2_Prompt.txt",
                        num_ctx=8192, max_num_ctx=16384, temperature=0.4, images_dir=None,
-                       caption_key=None, game_key="MM2"):
+                       caption_key=None):
     if not caption_key:
         caption_key = f"{model}_captions"  # default the source key to the model name
 
@@ -1280,9 +1273,6 @@ def generate_captions(dataset_path, tileset_path, output_path, model, url, timeo
 
     id_to_char = build_id_to_char(tileset_path)
     char_names = get_char_names(tileset_path)
-    from llm_ascii_to_caption import build_deterministic_captioner
-    captioner = build_deterministic_captioner(
-        {"MM": "MM-Full", "MM-simple": "MM-Simple"}.get(game_key, game_key), tileset_path)
 
     _validate_tileset_match(dataset, id_to_char, tileset_path)
 
@@ -1347,8 +1337,6 @@ def generate_captions(dataset_path, tileset_path, output_path, model, url, timeo
             continue
 
         metadata = compute_metadata(scene, id_to_char, char_names, tileset_path)
-        if captioner is not None:
-            metadata = f"Deterministic caption:\n  {captioner(scene, item if isinstance(item, dict) else None)}\n\n{metadata}"
         prompt = prompt_template.format(
             dict_string=dict_string,
             grid_label=grid_label,
@@ -1852,7 +1840,6 @@ def main():
         temperature=args.temperature,
         images_dir=args.images_dir,
         caption_key=args.caption_key,
-        game_key=args.game,
     )
 
 

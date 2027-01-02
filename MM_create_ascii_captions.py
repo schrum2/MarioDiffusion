@@ -2,7 +2,7 @@ import json
 from util.caption_sources import RULE_BASED_CAPTION_KEY
 import sys
 import os
-from captions.util import extract_tileset, describe_quantity, count_caption_phrase, flood_fill, find_surface_lines
+from captions.util import extract_tileset, describe_quantity, count_caption_phrase, flood_fill
 
 import util.common_settings as common_settings
 
@@ -53,7 +53,7 @@ def describe_location(x, y):
     return f"{x_desc} {y_desc}"
 
 
-def find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor, min_run_length=2, require_above_below_not_solid=False, exclude_rows = [], already_accounted = set(), excluded_descriptors=()):
+def find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor, min_run_length=2, require_above_below_not_solid=False, exclude_rows = [], already_accounted = set()):
     """
     Finds horizontal lines (runs) of tiles with the target descriptor.
     - Skips the FLOOR row
@@ -77,7 +77,7 @@ def find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor
             tile_char = id_to_char[scene[y][x]]
             descriptors = tile_descriptors.get(tile_char, [])
 
-            if target_descriptor not in descriptors or set(descriptors) & set(excluded_descriptors):
+            if target_descriptor not in descriptors:
                 x += 1
                 continue
 
@@ -109,7 +109,7 @@ def find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor
                 tile_char = id_to_char[scene[y][x]]
                 descriptors = tile_descriptors.get(tile_char, [])
 
-                if target_descriptor in descriptors and not (set(descriptors) & set(excluded_descriptors)):
+                if target_descriptor in descriptors:
                     if require_above_below_not_solid:
                         if y > 0 and "solid" in tile_descriptors.get(id_to_char[scene[y - 1][x]], []):
                             break
@@ -615,6 +615,7 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
     empty_ids = [char_to_id[key] for key, value in tile_descriptors.items() if 'empty' in value] #Used for water ratio calculation
     water_ids = [char_to_id[key] for key, value in tile_descriptors.items() if 'water' in value] #Used for water ratio calculation
     hazard_ids = [char_to_id[key] for key, value in tile_descriptors.items() if 'hazard' in value]
+    moving_plat_ids = [char_to_id[key] for key, value in tile_descriptors.items() if 'moving' in value]
     wall_ids = [char_to_id[key] for key, value in tile_descriptors.items() if (('solid' in value) and ('penetrable' not in value) and ("hazard" not in value))]
     disappearing_ids = [char_to_id["A"]] if "A" in char_to_id else [] #There's nothing unique about the descriptors for disappearing blocks, so we just set it here
     #Ideas:
@@ -731,24 +732,15 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
 
     # Platforms
     # Count moving platforms
-    moving_plat_lines = find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor="moving", min_run_length=1, require_above_below_not_solid=True, already_accounted=already_accounted, exclude_rows=[ceiling_row, floor_row], excluded_descriptors={"enemy", "hazard"})
+    moving_plat_lines = find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor="moving", min_run_length=1, require_above_below_not_solid=True, already_accounted=already_accounted, exclude_rows=[ceiling_row, floor_row])
     moving_plat_phrase = describe_horizontal_lines(moving_plat_lines, "moving platform", describe_locations, describe_absence=describe_absence)
-    add_to_caption(moving_plat_phrase, [(y, x) for y, start_x, end_x in moving_plat_lines for x in range(start_x, end_x + 1)])
+    add_to_caption(moving_plat_phrase, [(r, c) for r, row in enumerate(scene) for c, t in enumerate(row) if t in moving_plat_ids])
 
     #Count regular platforms
-    platform_lines = find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor="solid", min_run_length=2, require_above_below_not_solid=True, already_accounted=already_accounted, exclude_rows=[ceiling_row, floor_row], excluded_descriptors={"enemy", "hazard", "moving"})
+    platform_lines = find_horizontal_lines(scene, id_to_char, tile_descriptors, target_descriptor="solid", min_run_length=2, require_above_below_not_solid=True, already_accounted=already_accounted, exclude_rows=[ceiling_row, floor_row])
     #print("after platform_lines", (10,0) in already_accounted)
     platform_phrase = describe_horizontal_lines(platform_lines, "platform", describe_locations, describe_absence=describe_absence)
     add_to_caption(platform_phrase, [(y, x) for y, start_x, end_x in platform_lines for x in range(start_x, end_x + 1)])
-
-    solid = {(r, c) for r, row in enumerate(scene) for c, tile in enumerate(row)
-             if "solid" in tile_descriptors.get(id_to_char[tile], [])}
-    terrain = {(r, c) for r, row in enumerate(scene) for c, tile in enumerate(row)
-               if "solid" in tile_descriptors.get(id_to_char[tile], [])
-               and not ({"enemy", "hazard", "moving"} & set(tile_descriptors.get(id_to_char[tile], [])))}
-    plateau_lines = find_surface_lines(len(scene), len(scene[0]), solid, terrain, supported=True)
-    plateau_phrase = describe_horizontal_lines(plateau_lines, "plateau", describe_locations, describe_absence=False)
-    add_to_caption(plateau_phrase, [(y, x) for y, start_x, end_x in plateau_lines for x in range(start_x, end_x + 1)])
 
 
     # Solid structures
