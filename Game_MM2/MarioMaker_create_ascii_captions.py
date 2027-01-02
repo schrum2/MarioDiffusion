@@ -873,6 +873,7 @@ def assign_caption(scene, id_to_char, char_names, ground_chars=None,
 
     def add_to_caption(phrase, contributing_blocks):
         if phrase:
+            phrase = phrase.lower()
             phrases.append(phrase)
             if return_details and details is not None:
                 # The caption box splits on periods, so the keys keep theirs.
@@ -881,23 +882,25 @@ def assign_caption(scene, id_to_char, char_names, ground_chars=None,
     for phrase in meta_phrases or []:
         add_to_caption(phrase, [])      # metadata describes no tiles
 
-    # Ground is covered by the floor phrase, so leave it out of the tile counts.
     cells = {}
-    ground_cells = []
     for r, row in enumerate(scene):
         for c, tile_id in enumerate(row):
             char = id_to_char.get(tile_id)
-            if char in ground_chars:
-                ground_cells.append((r, c))
-            elif char in char_names:
+            if char not in ground_chars and char in char_names:
                 cells.setdefault(char, []).append((r, c))
 
+    ground_regions = terrain_regions(scene, id_to_char, ground_chars)
+    ground_cells = [cell for region in ground_regions
+                    if any(r == len(scene) - 1 for r, _ in region)
+                    for cell in region]
+    described_ground = set(ground_cells)
     add_to_caption(describe_ground(scene, id_to_char, ground_chars), ground_cells)
     if solid_chars:
         # The ceiling isn't always the top row, so highlight the row it was found on
         ceiling, ceiling_row = describe_ceiling(scene, id_to_char, solid_chars)
-        add_to_caption(ceiling, [(ceiling_row, c) for c in range(len(scene[0]))]
-                       if ceiling else [])
+        ceiling_cells = [(ceiling_row, c) for c in range(len(scene[0]))] if ceiling else []
+        add_to_caption(ceiling, ceiling_cells)
+        described_ground.update(ceiling_cells)
 
     solid = solid_positions(scene, id_to_char, solid_chars) if solid_chars else None
 
@@ -905,12 +908,15 @@ def assign_caption(scene, id_to_char, char_names, ground_chars=None,
         terrain = solid_positions(scene, id_to_char, ground_chars | (block_chars or set()))
         plateau_lines = find_surface_lines(len(scene), len(scene[0]), solid, terrain, supported=True)
         if plateau_lines:
+            plateau_cells = [(r, c) for r, start, end in plateau_lines for c in range(start, end + 1)]
             add_to_caption(count_phrase(len(plateau_lines), "plateau"),
-                           [(r, c) for r, start, end in plateau_lines for c in range(start, end + 1)])
+                           plateau_cells)
+            described_ground.update(plateau_cells)
 
     described_platforms = set()
     for phrase, region in describe_terrain(scene, id_to_char, ground_chars, solid):
         add_to_caption(phrase, region)
+        described_ground.update(region)
         if phrase.lower().split()[-1] in ("platform", "platforms"):
             described_platforms.update(region)
 
@@ -928,8 +934,15 @@ def assign_caption(scene, id_to_char, char_names, ground_chars=None,
         remaining = [(r, start, end) for r, start, end in platform_lines
                      if any((r, c) not in described_platforms for c in range(start, end + 1))]
         if remaining:
+            platform_cells = [(r, c) for r, start, end in remaining for c in range(start, end + 1)]
             add_to_caption(count_phrase(len(remaining), "platform"),
-                           [(r, c) for r, start, end in remaining for c in range(start, end + 1)])
+                           platform_cells)
+            described_ground.update(platform_cells)
+
+    loose_ground = [cell for region in ground_regions
+                    if classify_terrain_region(region, len(scene), len(scene[0]), solid) is None
+                    for cell in region if cell not in described_ground]
+    add_to_caption(count_phrase(len(loose_ground), "loose ground tile"), loose_ground)
 
     big_chars = {char for char in loose_chars or () if char_names.get(char) in BIG_FORM_NAMES}
     big = big_form_blocks(scene, id_to_char, big_chars) if big_chars else {}

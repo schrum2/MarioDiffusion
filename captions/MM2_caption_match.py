@@ -34,7 +34,7 @@ METADATA_SUFFIXES = (" style", " theme", " difficulty")
 
 def build_name_lookup(tileset_path):
     """Maps every singular/plural name the captioner counts to its singular form.
-    Ground chars are excluded (the floor phrase covers them)."""
+    Ground chars are excluded; their loose tiles share one separate topic."""
     char_names = get_char_names(tileset_path)
     _, _, ground_chars = get_tile_categories(tileset_path)
     block_chars = get_block_chars(tileset_path)
@@ -46,6 +46,7 @@ def build_name_lookup(tileset_path):
         for form in (singular, pluralize(singular)) + forms:
             lookup[form.rstrip(".")] = singular
 
+    add("loose ground tile")
     for char, name in char_names.items():
         if char in ground_chars:
             continue
@@ -84,7 +85,7 @@ def build_topic_keywords(tileset_path):
     topics.update(BLOCK_SHAPE_NOUNS)
     topics.update(BLOCK_SHAPE_NOUNS.values())
     topics.update(ARRANGEMENT_NOUNS.values())
-    topics.update(("floor", "ground", "ceiling", "valley"))
+    topics.update(("floor", "ground", "loose ground tile", "ceiling", "valley"))
     return sorted(topics, key=len, reverse=True)
 
 
