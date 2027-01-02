@@ -124,6 +124,8 @@ BLOCK_SHAPE_NOUNS = {
     "column": "column",
     "ground block": "wall",
     "staircase": "staircase",
+    "ascending staircase": "ascending staircase",
+    "descending staircase": "descending staircase",
     "hollow structure": "structure",
     "mound": "cluster",
 }
@@ -514,6 +516,27 @@ def surface_profile(cells):
     return [tops[c] for c in sorted(tops)]
 
 
+def smooth_surface_profile(profile):
+    """Remove one-column spikes that do not form a real slope or staircase."""
+    smooth = list(profile)
+    for _ in range(2):
+        next_profile = list(smooth)
+        for i in range(1, len(smooth) - 1):
+            left = smooth[i - 1]
+            middle = smooth[i]
+            right = smooth[i + 1]
+            if left == right and abs(middle - left) <= SURFACE_FLAT_TOLERANCE:
+                next_profile[i] = left
+                continue
+            if (left <= middle <= right) or (right <= middle <= left):
+                continue
+            if (abs(left - right) <= SURFACE_FLAT_TOLERANCE
+                    and abs(middle - left) <= SURFACE_FLAT_TOLERANCE):
+                next_profile[i] = (left + right) // 2
+        smooth = next_profile
+    return smooth
+
+
 def surface_changes(profile):
     """How many times the surface jumps to a new height going left to right. A
     floor with one raised section changes twice, rolling terrain changes a lot."""
@@ -530,12 +553,16 @@ def describe_surface(profile):
     """Names a region's top edge: "flat", "rising to the right", "sloping down to
     the right", "stepped" or "uneven". Rows count downward, so a smaller row is
     higher up."""
+    profile = smooth_surface_profile(profile)
     if len(profile) < 2 or max(profile) - min(profile) <= SURFACE_FLAT_TOLERANCE:
         return "flat"
-    if all(b <= a for a, b in zip(profile, profile[1:])):
-        return "rising to the right"
-    if all(b >= a for a, b in zip(profile, profile[1:])):
-        return "sloping down to the right"
+    if isolated_column_profile(profile):
+        return "solid column"
+    if climbs_steadily(profile):
+        if all(b <= a for a, b in zip(profile, profile[1:])):
+            return "rising to the right"
+        if all(b >= a for a, b in zip(profile, profile[1:])):
+            return "sloping down to the right"
     return "stepped" if surface_changes(profile) <= STEPPED_MAX_CHANGES else "uneven"
 
 
@@ -575,6 +602,31 @@ def climbs_steadily(profile):
         return False
     return (all(b <= a for a, b in zip(profile, profile[1:]))
             or all(b >= a for a, b in zip(profile, profile[1:])))
+
+
+def isolated_column_profile(profile):
+    """True when one narrow run is a column, not a gradual rise or drop."""
+    if len(profile) < 3:
+        return False
+    baseline = max(set(profile), key=profile.count)
+    narrow_runs = []
+    in_run = False
+    run_start = 0
+    for i, row in enumerate(profile):
+        on_baseline = abs(row - baseline) <= SURFACE_FLAT_TOLERANCE
+        if not on_baseline and not in_run:
+            in_run = True
+            run_start = i
+        elif on_baseline and in_run:
+            narrow_runs.append(profile[run_start:i])
+            in_run = False
+    if in_run:
+        narrow_runs.append(profile[run_start:])
+    if len(narrow_runs) != 1:
+        return False
+    run = narrow_runs[0]
+    return len(run) <= 2 and any(abs(row - baseline) > SURFACE_FLAT_TOLERANCE
+                                 for row in run)
 
 
 def undercut_columns(cells, height):
@@ -717,7 +769,9 @@ def classify_terrain_region(cells, height, width, solid=None):
     # underneath and would otherwise just look like a block
     if span_w >= STAIRCASE_MIN_SPAN and span_h >= STAIRCASE_MIN_SPAN and clear_above:
         if climbs_steadily(surface_profile(cells)):
-            return "staircase"
+            profile = surface_profile(cells)
+            is_rising = all(b <= a for a, b in zip(profile, profile[1:]))
+            return "ascending staircase" if is_rising else "descending staircase"
     if len(cells) >= SOLID_FILL_FRACTION * span_w * span_h:
         return "ground block"
     # Big and mostly empty inside: walls around rooms or a maze, not a clump.
@@ -753,7 +807,9 @@ def describe_terrain(scene, id_to_char, terrain_chars, solid=None):
             rows = [r for r, _ in region]
             surface = describe_surface(surface_profile(region))
             # Flat ground is already covered by the floor summary.
-            if not valley and surface in ("uneven", "stepped"):
+            if not valley and surface == "solid column":
+                add_ground("One solid column", region)
+            elif not valley and surface in ("uneven", "stepped"):
                 add_ground(f"{surface.capitalize()} ground", region)
             elif not valley and surface != "flat":
                 add_ground(f"Ground {surface}", region)
