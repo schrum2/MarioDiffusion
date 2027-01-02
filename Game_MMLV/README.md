@@ -33,6 +33,12 @@ directory for each user of your personal Windows machine. This is the same
 directory where Mega Man Maker downloads levels that you want to play from the Mega Man Maker servers.
 The process takes a while since the program simply checks sequential level ID numbers,
 but levels with some IDs don't exist.
+Existing `.mmlv` files encountered during the scan count toward the target.
+The downloader saves progress in `bulk_mmlv_download_progress.jsonl` in the levels
+directory. If interrupted, rerun the same command and choose whether to resume or
+discard the checkpoint and start a fresh scan. A fresh scan still counts existing
+levels. The checkpoint is removed when the target is reached; if using different
+download options, discard the old checkpoint before starting the new run.
 
 After the levels are downloaded, they need to be converted into 2D ASCII representation, with this command (also in `Game_MMLV`):
 ```
