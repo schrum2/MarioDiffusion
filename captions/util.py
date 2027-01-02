@@ -58,22 +58,21 @@ def find_surface_lines(height, width, solid, terrain=None, supported=False):
                             or (end < width - 1 and (row, end + 1) in solid)
                         )
                         if not touches_solid_side and end - start + 1 < width:
+                            # A pit drops to the screen bottom, but only for structures rooted there
+                            pit_row = height if any(
+                                (row, x) in bottom_connected
+                                for x in range(start, end + 1)) else None
                             ground_drops = []
                             for side in (start - 1, end + 1):
                                 if 0 <= side < width:
                                     ground_row = next(
                                         (below for below in range(row + 1, height)
                                          if (below, side) in terrain),
-                                        None,
+                                        pit_row,
                                     )
                                     if ground_row is not None:
                                         ground_drops.append(ground_row - row)
-                            reaches_bottom = any(
-                                (row, col) in bottom_connected
-                                for col in range(start, end + 1)
-                            )
-                            if reaches_bottom or (
-                                    ground_drops and min(ground_drops) >= 3):
+                            if ground_drops and min(ground_drops) >= 3:
                                 lines.append((row, start, end))
                 start = None
     return lines

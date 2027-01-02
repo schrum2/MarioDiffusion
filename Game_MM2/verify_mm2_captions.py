@@ -40,6 +40,18 @@ CHECKS = [
     # how much ground there is
     ("ground fills most", [FLOOR] * 13, ["fills most of the scene"], []),
     ("raised plateau", ["          ##########"] * 13, ["plateau"], []),
+    ("low ground beside monty moles", [
+        "        ccc         ",
+        "  ###  #####    #   ",
+        SKY,
+        "  ccc          ccc  ",
+        "#########n########n#",
+        FLOOR], [], ["plateau"]),
+    ("low ground under a pit", [
+        "###n################",
+        FLOOR], [], ["plateau"]),
+    ("ground two high beside a gap", ["########    T      T"] * 2, [], ["plateau"]),
+    ("ground three high beside a gap", ["########    T      T"] * 3, ["plateau"], []),
     ("cave under ground", [
         FLOOR,
         "###             ####",
