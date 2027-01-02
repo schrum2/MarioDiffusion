@@ -1,7 +1,7 @@
 import json
 import sys
 import os
-from collections import Counter
+from collections import Counter, deque
 
 # Allow this module to be imported or run from within ``captions`` while still
 # resolving the repository-level ``util`` package.
@@ -21,8 +21,23 @@ give_staircase_lengths = False
 small_levels = False # original behavior from AIIDE 2025 paper
 
 def find_surface_lines(height, width, solid, terrain=None, supported=False):
-    """Find horizontal terrain runs with open space above and the requested support."""
+    """Find open horizontal terrain runs, optionally requiring supported plateau surfaces."""
     terrain = solid if terrain is None else terrain
+    bottom_connected = set()
+    if supported:
+        frontier = deque((height - 1, col) for col in range(width)
+                         if (height - 1, col) in terrain)
+        while frontier:
+            cell = frontier.popleft()
+            if cell in bottom_connected:
+                continue
+            bottom_connected.add(cell)
+            row, col = cell
+            for neighbor in ((row - 1, col), (row + 1, col),
+                             (row, col - 1), (row, col + 1)):
+                if neighbor in terrain and neighbor not in bottom_connected:
+                    frontier.append(neighbor)
+
     lines = []
     for row in range(1, height - 1):
         start = None
@@ -34,7 +49,31 @@ def find_surface_lines(height, width, solid, terrain=None, supported=False):
                 start = col
             elif not qualifies and start is not None:
                 if col - start >= 2:
-                    lines.append((row, start, col - 1))
+                    end = col - 1
+                    if not supported:
+                        lines.append((row, start, end))
+                    else:
+                        touches_solid_side = (
+                            (start > 0 and (row, start - 1) in solid)
+                            or (end < width - 1 and (row, end + 1) in solid)
+                        )
+                        if not touches_solid_side and end - start + 1 < width:
+                            # A pit drops to the screen bottom, but only for structures rooted there
+                            pit_row = height if any(
+                                (row, x) in bottom_connected
+                                for x in range(start, end + 1)) else None
+                            ground_drops = []
+                            for side in (start - 1, end + 1):
+                                if 0 <= side < width:
+                                    ground_row = next(
+                                        (below for below in range(row + 1, height)
+                                         if (below, side) in terrain),
+                                        pit_row,
+                                    )
+                                    if ground_row is not None:
+                                        ground_drops.append(ground_row - row)
+                            if ground_drops and min(ground_drops) >= 3:
+                                lines.append((row, start, end))
                 start = None
     return lines
 
