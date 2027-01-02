@@ -2,7 +2,7 @@ import json
 from util.caption_sources import RULE_BASED_CAPTION_KEY
 import sys
 import os
-from captions.util import extract_tileset, describe_quantity, count_caption_phrase, flood_fill
+from captions.util import extract_tileset, describe_quantity, count_caption_phrase, flood_fill, find_plateau_surfaces
 
 import util.common_settings as common_settings
 
@@ -741,6 +741,15 @@ def assign_caption(scene, id_to_char, char_to_id, tile_descriptors, describe_loc
     #print("after platform_lines", (10,0) in already_accounted)
     platform_phrase = describe_horizontal_lines(platform_lines, "platform", describe_locations, describe_absence=describe_absence)
     add_to_caption(platform_phrase, [(y, x) for y, start_x, end_x in platform_lines for x in range(start_x, end_x + 1)])
+
+    solid = {(r, c) for r, row in enumerate(scene) for c, tile in enumerate(row)
+             if "solid" in tile_descriptors.get(id_to_char[tile], [])}
+    terrain = {(r, c) for r, row in enumerate(scene) for c, tile in enumerate(row)
+               if "solid" in tile_descriptors.get(id_to_char[tile], [])
+               and not ({"enemy", "hazard", "moving"} & set(tile_descriptors.get(id_to_char[tile], [])))}
+    plateau_lines = find_plateau_surfaces(len(scene), len(scene[0]), solid, terrain)
+    plateau_phrase = describe_horizontal_lines(plateau_lines, "plateau", describe_locations, describe_absence=False)
+    add_to_caption(plateau_phrase, [(y, x) for y, start_x, end_x in plateau_lines for x in range(start_x, end_x + 1)])
 
 
     # Solid structures

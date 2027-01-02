@@ -8,7 +8,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-from captions.util import sorted_tile_chars
+from captions.util import sorted_tile_chars, find_plateau_surfaces
 from util.caption_sources import RULE_BASED_CAPTION_KEY
 
 # Tags used to describe tile properties rather than identity; everything in a
@@ -46,8 +46,8 @@ BLOB_THRESHOLD = 10
 # A terrain region smaller than this is left to the tile counts.
 TERRAIN_MIN_REGION = 4
 
-# Narrower than this and a flat run is a couple of loose blocks, not a platform.
-PLATFORM_MIN_WIDTH = 3
+# Match Mega Man's minimum horizontal platform length.
+PLATFORM_MIN_WIDTH = 2
 
 # A region on the bottom row at least this wide is the ground, not a structure.
 GROUND_WIDTH_FRACTION = 0.3
@@ -75,8 +75,6 @@ GROUND_HEAVY_FRACTION = 0.35
 # Gaps under terrain in this many columns read as a cave.
 UNDERCUT_MIN_COLUMNS = 3
 
-# Ground this many rows deep is a plateau, not the floor.
-GROUND_TALL_ROWS = 6
 
 # Valley bottoms out in a dip or pit no wider than this, anything wider we treat as a jump with stairs on either side.
 VALLEY_MAX_BOTTOM = 4
@@ -552,7 +550,7 @@ def surface_is_clear(cells, solid):
     for r, c in cells:
         if c not in tops or r < tops[c]:
             tops[c] = r
-    return not any((r - 1, c) in solid for c, r in tops.items() if r > 0)
+    return all(r > 0 and (r - 1, c) not in solid for c, r in tops.items())
 
 
 def base_is_clear(cells, solid, height):
@@ -562,7 +560,7 @@ def base_is_clear(cells, solid, height):
     for r, c in cells:
         if c not in bottoms or r > bottoms[c]:
             bottoms[c] = r
-    return not any((r + 1, c) in solid for c, r in bottoms.items() if r < height - 1)
+    return all(r < height - 1 and (r + 1, c) not in solid for c, r in bottoms.items())
 
 
 def climbs_steadily(profile):
@@ -700,8 +698,8 @@ def classify_terrain_region(cells, height, width, solid=None):
 
     if on_floor and span_w >= width * GROUND_WIDTH_FRACTION:
         return "ground"
-    # A three wide platform is only three cells, under the floor the rest need.
-    if span_h <= 2 and span_w >= PLATFORM_MIN_WIDTH:
+    # A platform is a single row with open space on both sides.
+    if span_h == 1 and span_w >= PLATFORM_MIN_WIDTH:
         # Buried in something bigger, so the tile count already speaks for it.
         if not clear_above:
             return None
@@ -748,7 +746,6 @@ def describe_terrain(scene, id_to_char, terrain_chars, solid=None):
         if kind is None:
             continue
         if kind == "ground":
-            rows = [r for r, _ in region]
             surface = describe_surface(surface_profile(region))
             # Flat ground is already covered by the floor summary.
             if not valley and surface in ("uneven", "stepped"):
@@ -759,9 +756,6 @@ def describe_terrain(scene, id_to_char, terrain_chars, solid=None):
                 add_ground("The ground fills most of the scene", region)
             elif len(region) >= GROUND_HEAVY_FRACTION * height * width:
                 add_ground("The ground fills much of the scene", region)
-            elif surface == "flat" and max(rows) - min(rows) + 1 >= GROUND_TALL_ROWS:
-                # A deep flat mass is a plateau the floor summary misses.
-                add_ground("Raised flat ground", region)
             if undercut_columns(region, height) >= UNDERCUT_MIN_COLUMNS:
                 add_ground("Open space beneath the ground", region)
         else:
@@ -849,6 +843,13 @@ def assign_caption(scene, id_to_char, char_names, ground_chars=None,
                        if ceiling else [])
 
     solid = solid_positions(scene, id_to_char, solid_chars) if solid_chars else None
+
+    if solid is not None:
+        terrain = solid_positions(scene, id_to_char, ground_chars | (block_chars or set()))
+        plateau_lines = find_plateau_surfaces(len(scene), len(scene[0]), solid, terrain)
+        if plateau_lines:
+            add_to_caption(count_phrase(len(plateau_lines), "plateau"),
+                           [(r, c) for r, start, end in plateau_lines for c in range(start, end + 1)])
 
     for phrase, region in describe_terrain(scene, id_to_char, ground_chars, solid):
         add_to_caption(phrase, region)

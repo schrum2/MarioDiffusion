@@ -136,7 +136,7 @@ prominent features.
 just describe the level with words.
 - Your captions should primarily focus on level structure, and features in the level, typically
 with relative locations, although not explicitly required. Mention specific structures/features like
-floors, ceilings, gaps, hills, staircases, slopes, platforms, bridges, walls, pillars, towers,
+floors, ceilings, gaps, hills, staircases, slopes, platforms, plateaus, bridges, walls, pillars, towers,
 chambers and enclosed rooms, along with their direction when it matters, plus the enemies, hazards,
 collectibles and traversal elements sitting on them and roughly where those are.
 - Use rough quantities for anything above three (a few, several, many) rather than exact counts.
@@ -207,9 +207,9 @@ def build_structure_clause() -> str:
 
     return ('When describing multi-tiered levels with structures at different heights, you must\n'
             'be precise and consistent in the way you describe the structures in the scene. A "platform"\n'
-            'is a row of contiguous solid tiles that is raised above the true level\'s floor. A platform MUST\n'
-            'have empty space both above AND below it. Even if there is a cliff/tier of tiles that juts up at some\n'
-            'point, it is NOT a platform if it consists of solid blocks underneath.')
+            'is a single horizontal row of contiguous solid blocks with passable space immediately above AND\n'
+            'below it. A flat surface with solid blocks directly beneath it is NOT a platform; call it a\n'
+            '"plateau" when it has a flat top with passable space above. A plateau is not a single row of blocks.')
 
 def build_avoidance_clause(bad_chars: set) -> str:
     """Build a CRITICAL clause banning every non-ASCII character seen so far this run.
