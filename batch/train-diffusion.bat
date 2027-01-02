@@ -46,6 +46,7 @@ REM              the evaluate_caption_adherence.py calls that include
 REM              --compare_checkpoints.
 REM   [post_evaluation] optional, defaults to "yes". Set to "no" to skip
 REM              sample generation and caption-adherence evaluation.
+REM              MM2 and MMLV skip unconditional samples even when enabled.
 REM   [extra args...] optional. For "llm" and "mixed", additional arguments
 REM              are caption_source_keys values containing LLM captions.
 REM
@@ -436,12 +437,14 @@ REM ===========================================================================
 REM Step 3: generate samples and evaluate results
 REM ===========================================================================
 if /I "%POST_EVALUATION%"=="yes" (
-    if /I "%UNCONDITIONAL%"=="true" (
-        call batch\run_diffusion_multi.bat %MODEL_DIR% regular %GAME%
-    ) else (
-        call batch\run_diffusion_multi.bat %MODEL_DIR% %TYPE% %GAME%
+    if /I not "%GAME%"=="MM2" if /I not "%GAME%"=="MMLV" (
+        if /I "%UNCONDITIONAL%"=="true" (
+            call batch\run_diffusion_multi.bat %MODEL_DIR% regular %GAME%
+        ) else (
+            call batch\run_diffusion_multi.bat %MODEL_DIR% %TYPE% %GAME%
+        )
+        python log_timestamp.py --log_file %TIMING_LOG% --event "diffusion samples"
     )
-    python log_timestamp.py --log_file %TIMING_LOG% --event "diffusion samples"
 
     REM =======================================================================
     REM Step 4: evaluate caption adherence (conditional models only)
