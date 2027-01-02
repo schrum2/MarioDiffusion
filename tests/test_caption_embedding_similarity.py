@@ -105,6 +105,28 @@ class CaptionEmbeddingSimilarityTests(unittest.TestCase):
             self.assertEqual(len(scene["pair_similarities"]), 10)
             self.assertEqual(scene["average"], 1.0)
 
+    def test_baseline_does_not_reorder_llm_captions(self):
+        entries = [
+            {"model_captions": ["first. second.", "other. text."]},
+            {"model_captions": ["third. fourth.", "more. words."]},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "data.json"
+            path.write_text(json.dumps(entries), encoding="utf-8")
+            model = unittest.mock.Mock()
+            with patch("MM2_Files.evaluate_caption_embedding_similarity.load_pretrained_encoder",
+                       return_value=(model, None, 2)), \
+                 patch("MM2_Files.evaluate_caption_embedding_similarity.encode",
+                       side_effect=lambda texts, *_: torch.tensor([[1.0, 0.0]] * len(texts))) as encode:
+                result = main(["--input", str(path), "--caption_key", "model_captions",
+                               "--expected_captions", "2", "--encoder", "test-model",
+                               "--whole_captions", "--baseline"])
+            encoded = [text for call in encode.call_args_list for text in call.args[0]]
+            self.assertCountEqual(encoded, [caption for entry in entries
+                                            for caption in entry["model_captions"]])
+            self.assertIn("floor_unrelated_scenes", result["encoders"]["test-model"])
+            self.assertNotIn("ceiling_reordered_phrases", result["encoders"]["test-model"])
+
 
 if __name__ == "__main__":
     unittest.main()

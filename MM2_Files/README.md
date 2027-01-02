@@ -71,8 +71,8 @@ and pass `--images-dir` if the PNGs live somewhere other than next to the datase
 python Game_MM2\MarioMaker_llm_captions.py --game MM2 --dataset dataset.json --output dataset_captioned.json --backend claude --api-key-file key.txt --images-dir out\images
 ```
 
-Useful knobs: `--caption-mode keyed` (accumulate captions from several models under
-per-model keys), `--grid-format tokens` (feed `T<NN>` tokens instead of ASCII —
+Captions from several models accumulate under per-model keys. Useful knobs:
+`--caption-key` (choose the output key), `--grid-format tokens` (feed `T<NN>` tokens instead of ASCII —
 easier for the model to count), `--num-ctx` / `--max-num-ctx` (Ollama context
 window; grown per-scene so a wide grid can't starve generation). The full rendered
 prompt for the last scene is dumped to `MM2_Prompt.txt` at the end of each run

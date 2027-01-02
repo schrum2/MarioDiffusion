@@ -15,7 +15,6 @@ untested.
 import argparse
 import itertools
 import json
-import math
 import os
 import random
 import statistics
@@ -65,30 +64,10 @@ def split_phrases(caption):
     return [s.strip() for s in caption.split(".") if s.strip()] or [caption]
 
 
-def phrase_orderings(caption, count):
-    """Keep the original and sample distinct phrase orders when available."""
-    body = caption[:-1] if caption.endswith(".") else caption
-    phrases = [phrase for phrase in body.split(". ") if phrase]
-
-    orderings = [caption]
-    seen = {tuple(phrases)}
-    max_distinct = math.factorial(len(phrases)) if len(phrases) <= 8 else None
-    while len(orderings) < count:
-        shuffled = phrases[:]
-        random.shuffle(shuffled)
-        key = tuple(shuffled)
-        exhausted = max_distinct is not None and len(seen) >= max_distinct
-        if key in seen and not exhausted:
-            continue
-        seen.add(key)
-        orderings.append(". ".join(shuffled) + "." if shuffled else caption)
-    return orderings
-
-
 def embed(texts, tokenizer, model, batch_size, device, split=True):
     """Each distinct string mapped to its unit vector, embedded once. With split,
     that vector is the mean of the caption's phrase vectors."""
-    # The ceiling pass hands the same caption back repeatedly, so embed each once
+    # Embed each distinct phrase only once.
     pieces = {text: split_phrases(text) if split else [text] for text in set(texts)}
     unique = sorted({p for ps in pieces.values() for p in ps})
     piece_vectors = {}
@@ -160,22 +139,6 @@ def floor_score(caption_sets, vectors):
             "standard_deviation": statistics.pstdev(sims)}
 
 
-def ceiling_score(caption_sets, tokenizer, model, batch_size, device, split=True):
-    """What one caption reworded scores, as a ceiling. One-phrase captions are
-    skipped, since there is nothing to reorder."""
-    # First caption of each scene only, since reordering the rest measures the
-    # same thing again
-    usable = [c[0] for c in caption_sets if len(c[0].split(". ")) > 1]
-    if not usable:
-        return None
-    # Same caption count as the real scenes, so the pair counts match
-    per_scene = round(statistics.fmean(len(c) for c in caption_sets))
-    shuffled = [phrase_orderings(caption, per_scene) for caption in usable]
-    vectors = embed([c for group in shuffled for c in group],
-                    tokenizer, model, batch_size, device, split)
-    return summarize(shuffled, vectors)
-
-
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="Cosine similarity between an LLM's captions for the same scene.")
@@ -195,8 +158,7 @@ def parse_args(argv=None):
     parser.add_argument("--batch_size", type=int, default=256,
                         help="Captions per forward pass. Default: 256.")
     parser.add_argument("--baseline", action="store_true",
-                        help="Also score unrelated captions and reorderings of one "
-                             "caption, as reference scores.")
+                        help="Also score captions from unrelated scenes as a reference.")
     parser.add_argument("--per_scene", action="store_true",
                         help="Also write every scene's captions, pair similarities, "
                              "average and standard deviation. Unsafe on a large, full dataset.")
@@ -242,9 +204,6 @@ def main(argv=None):
         score = summarize(caption_sets, vectors, args.per_scene, indices)
         if args.baseline:
             score["floor_unrelated_scenes"] = floor_score(caption_sets, vectors)
-            score["ceiling_reordered_phrases"] = ceiling_score(
-                caption_sets, tokenizer, model, args.batch_size, device,
-                args.split_sentences)
         summary["encoders"][name] = score
         if score:
             print(f"Average pairwise cosine similarity: "

@@ -887,8 +887,7 @@ class LevelDataset(Dataset):
 
         Multi-source mode (caption_source_keys) reads only the listed keys. Multiple-caption
         mode pools the rule-based caption and any "<source>_captions" list (as written by
-        MarioMaker_llm_captions.py with
-        --caption-mode keyed), so a dataset in either shape offers up all of its captions to
+        MarioMaker_llm_captions.py), so a dataset in either shape offers up all of its captions to
         random selection without needing an explicit flag.
         """
         if self.caption_source_keys:

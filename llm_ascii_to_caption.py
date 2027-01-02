@@ -1259,11 +1259,8 @@ def parse_args():
     argparser.add_argument("--show_captions", action="store_true",
                            help="Print each scene's generated captions to the console as they're produced. "
                                 "When omitted, a tqdm progress bar is shown instead.")
-    argparser.add_argument("--caption-mode", default="keyed", choices=["keyed"],
-                           help="Output schema. 'keyed' (default) writes the captions as a list under "
-                                "--caption-key (default '<model>_captions').")
     argparser.add_argument("--caption-key", default=None,
-                           help="Key to store the caption list under when --caption-mode keyed. "
+                           help="Key to store the caption list under. "
                                 "Defaults to '<model>_captions'.")
 
     # --- reprompt controls (on by default) ---

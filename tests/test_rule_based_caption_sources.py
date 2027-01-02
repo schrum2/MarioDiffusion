@@ -85,8 +85,12 @@ class RuleBasedCaptionSourcesTests(unittest.TestCase):
             self.assertEqual(entry["rule_based_caption"], "Rule.")
             self.assertNotIn("caption1", entry)
             self.assertEqual(call.call_count, 1)
-            with self.assertRaises(ValueError):
-                mm2_llm.generate_captions(**kwargs, caption_mode="legacy")
+            with patch.object(mm2_llm, "ensure_ollama_model"), \
+                 patch.object(mm2_llm, "call_ollama", return_value='["Custom.", "Source."]'):
+                mm2_llm.generate_captions(**kwargs, caption_key="custom_captions")
+            entry = json.loads(output.read_text())[0]
+            self.assertEqual(entry["custom_captions"], ["Custom.", "Source."])
+            self.assertEqual(entry["test-model_captions"], ["One.", "Two."])
 
     def test_mario_and_lr_generators_write_shared_field(self):
         with tempfile.TemporaryDirectory() as directory:

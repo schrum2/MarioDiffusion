@@ -1235,9 +1235,7 @@ def generate_captions(dataset_path, tileset_path, output_path, model, url, timeo
                        backend="ollama", api_key=None, max_tokens=900, max_reprompts=3,
                        num_captions=5, prompt_log_file="MM2_Prompt.txt",
                        num_ctx=8192, max_num_ctx=16384, temperature=0.4, images_dir=None,
-                       caption_mode="keyed", caption_key=None):
-    if caption_mode != "keyed":
-        raise ValueError("Only keyed caption lists are supported")
+                       caption_key=None):
     if not caption_key:
         caption_key = f"{model}_captions"  # default the source key to the model name
 
@@ -1628,23 +1626,12 @@ def main():
         ),
     )
     parser.add_argument(
-        "--caption-mode",
-        choices=["keyed"],
-        default="keyed",
-        help=(
-            "'keyed' writes the captions as a list under --caption-key (default "
-            "'<model>_captions'), so a scene can carry captions from several models at once. "
-            "Every other input attribute (metadata and captions from other "
-            "sources) is copied to the output, so passing a previously-captioned dataset back "
-            "in accumulates sources rather than replacing them."
-        ),
-    )
-    parser.add_argument(
         "--caption-key",
         default=None,
         help=(
-            "Key to store the caption list under when --caption-mode keyed. "
-            "Default: '<model>_captions' (e.g. 'qwen2.5:14b_captions')."
+            "Key to store the caption list under. Default: '<model>_captions' "
+            "(e.g. 'qwen2.5:14b_captions'). Existing attributes and other caption "
+            "sources are preserved."
         ),
     )
     parser.add_argument(
@@ -1852,7 +1839,6 @@ def main():
         max_num_ctx=args.max_num_ctx,
         temperature=args.temperature,
         images_dir=args.images_dir,
-        caption_mode=args.caption_mode,
         caption_key=args.caption_key,
     )
 
