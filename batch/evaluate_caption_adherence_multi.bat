@@ -7,8 +7,8 @@ REM <game> Game: Mario, LR, MMLV, etc.
 REM [compare_checkpoints] optional, defaults to yes. Set to no to skip the calls
 REM that include --compare_checkpoints on evaluate_caption_adherence.py.
 REM Any extra arguments after <game> are forwarded as caption_source_keys values to
-REM evaluate_caption_adherence.py so multi-caption datasets can be expanded into one
-REM output entry per requested caption source.
+REM evaluate_caption_adherence.py. One random keyed caption per scene is saved in
+REM all_levels.json; the scene variation summary contains all keyed variants.
 REM This script runs all standard evaluate_caption_adherence.py calls for a given model and type.
 
 set MODEL_PATH=%1

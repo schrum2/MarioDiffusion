@@ -10,7 +10,7 @@ from util.metrics import (
     calculate_phrase_metrics,
 )
 from captions.caption_match import TOPIC_KEYWORDS
-from util.caption_sources import rule_based_caption
+from util.caption_sources import has_rule_based_prompt, rule_based_caption
 
 def real_data():
     real_levels_file_path = "Game_Mario/DATA/Mar1and2_LevelsAndCaptions-regular.json"
@@ -66,9 +66,11 @@ def evaluate_all_levels(json_file_path, output_file, game, key, debug):
         if debug: print(f"Successfully loaded data from {json_file_path}")
 
         # Strip the prompts, scenes, and generated captions from the current all_levels.json
-        prompts = [entry["prompt"] for entry in data if "prompt" in entry]
         levels = [entry["scene"] for entry in data if "scene" in entry]
         captions = [caption for entry in data if (caption := rule_based_caption(entry))]
+        pairs = [(entry["prompt"], rule_based_caption(entry)) for entry in data
+                 if entry.get("prompt") and rule_based_caption(entry)
+                 and has_rule_based_prompt(entry)]
 
         #print(f"Found {len(prompts)} prompts, {len(levels)} generated levels, and {len(captions)} generated captions.")
 
@@ -110,19 +112,19 @@ def evaluate_all_levels(json_file_path, output_file, game, key, debug):
             metrics["percent_perfect_matches"] = metrics["generated_vs_real_perfect_matches"] / len(levels) * 100 # What % of the generated dataset are real levels
  
         # If prompts was created, meaning that we can do analysis between prompts and captions
-        if prompts is not None and (key != "short" and key != "long"):
+        if pairs and (key != "short" and key != "long"):
             if debug: print("Calculating phrase metrics...")
 
             phrase_metrics = {}
             for keyword in TOPIC_KEYWORDS:
                 metrics_dict = calculate_phrase_metrics(
-                    list(zip(prompts, captions)), keyword, strict=True
+                    pairs, keyword, strict=True
                 )
                 phrase_metrics[keyword] = metrics_dict
                 
             metrics["phrase_targeting"] = phrase_metrics
             
-            match_metrics = percent_perfect_match(list(zip(prompts, captions)))
+            match_metrics = percent_perfect_match(pairs)
 
             metrics["perfect_match_metrics"] = match_metrics
         

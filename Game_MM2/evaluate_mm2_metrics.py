@@ -27,6 +27,7 @@ import json
 import os
 
 import util.common_settings as common_settings
+from util.caption_sources import has_rule_based_prompt, rule_based_caption
 from Game_MM2.MarioMaker_create_ascii_captions import build_id_to_char
 from captions.MM2_caption_match import compare_captions, extract_topics
 from util.mm2_metrics import (
@@ -157,15 +158,17 @@ def compute_metrics(json_path, real_json=None, tileset=common_settings.MM2_TILES
     elif real_json and debug:
         print(f"Skipping AMED_real: real dataset not found at {real_json}")
 
-    pairs = [(entry["prompt"], entry["caption"]) for entry in data
-             if entry.get("prompt") and entry.get("caption")]
+    scored_entries = [entry for entry in data
+                      if entry.get("prompt") and rule_based_caption(entry)
+                      and (has_rule_based_prompt(entry) or "score" in entry)]
+    pairs = [(entry["prompt"], rule_based_caption(entry)) for entry in scored_entries]
     if pairs and not skip_adherence:
         if debug:
             print(f"Scoring caption adherence on {len(pairs)} prompt/caption pairs...")
         # Trust scores saved at generation time when present; otherwise rescore.
         scores = [entry["score"] if "score" in entry
-                  else compare_captions(entry["prompt"], entry["caption"])
-                  for entry in data if entry.get("prompt") and entry.get("caption")]
+                  else compare_captions(entry["prompt"], rule_based_caption(entry))
+                  for entry in scored_entries]
         perfect = sum(1 for s in scores if s >= 1.0)
         metrics["average_caption_score"] = sum(scores) / len(scores)
         metrics["perfect_caption_matches"] = perfect
